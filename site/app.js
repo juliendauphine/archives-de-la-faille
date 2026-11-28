@@ -519,6 +519,8 @@ function adviceBlock(host,D,p,role){
     // synergies : lane alliée affichée sous le graphe des matchups (par défaut la lane la plus liée au rôle)
     const myLane=BROLE[role],synLanes=Object.keys(LANE_FR).filter(l=>l!==myLane);
     let synLane=myLane==='support'?'bottom':myLane==='bottom'?'support':myLane==='jungle'?'middle':'jungle';
+    // matchups : lane adverse affichée (par défaut celle du joueur)
+    let muLane=myLane;
     const icon=(c,x,y,s,extra)=>'<image href="https://ddragon.leagueoflegends.com/cdn/'+VER+'/img/champion/'+encodeURIComponent(champId(c))+'.png" x="'+x+'" y="'+y+'" width="'+s+'" height="'+s+'"'+(extra||'')+'><title>'+nm(c)+'</title></image>';
     const cards=pool=>'<div class="pool-grid">'+pool.champs.map(c=>{
       const o=byC[champId(c)],isMain=c===pool.main,isBlind=c===pool.blind,pc=RD.p_counter[c];
@@ -553,7 +555,7 @@ function adviceBlock(host,D,p,role){
         s+='<rect x="'+(x+3)+'" y="'+(yPR+hPR-hp).toFixed(1)+'" width="'+(cw-6)+'" height="'+hp.toFixed(1)+'" class="apr"><title>'+esc(o)+' · '+num(pr,2)+' %</title></rect>';
         s+='<rect x="'+(x+3)+'" y="'+Math.min(cy(v),cy(0)).toFixed(1)+'" width="'+(cw-6)+'" height="'+Math.abs(cy(v)-cy(0)).toFixed(1)+'" fill="'+divColor(v,lim)+'" class="acv"><title>'+esc(o)+' · top-'+X+' '+num(v,2,1)+'</title></rect>';
         champs.forEach((ch_,i)=>{const d=rows[i][j],y=yHM+i*ch;
-          s+=d==null?'<rect x="'+(x+1)+'" y="'+(y+1)+'" width="'+(cw-2)+'" height="'+(ch-2)+'" class="ana"><title>'+(syn?'Pas de données':'Même champion : impossible en draft')+'</title></rect><text x="'+(x+cw/2)+'" y="'+(y+ch/2+4)+'" class="at amute" text-anchor="middle">—</text>'
+          s+=d==null?'<rect x="'+(x+1)+'" y="'+(y+1)+'" width="'+(cw-2)+'" height="'+(ch-2)+'" class="ana"><title>'+(!syn&&champId(ch_)===champId(o)?'Même champion : impossible en draft':'Pas de données')+'</title></rect><text x="'+(x+cw/2)+'" y="'+(y+ch/2+4)+'" class="at amute" text-anchor="middle">—</text>'
             :'<rect x="'+(x+1)+'" y="'+(y+1)+'" width="'+(cw-2)+'" height="'+(ch-2)+'" fill="'+divColor(d,lim)+'"><title>'+nm(ch_)+(syn?' avec ':' vs ')+esc(o)+' : '+num(d,1,1)+' pts</title></rect><text x="'+(x+cw/2)+'" y="'+(y+ch/2+4)+'" class="at" text-anchor="middle" fill="'+(Math.abs(d)>lim*.6?'#fff':'#222')+'">'+num(d,1,1)+'</text>'});
         const weak=v<0;
         s+=icon(o,x+2,yIC,cw-4,' clip-path="url(#aclip)"')+(weak?'<rect x="'+(x+1)+'" y="'+(yIC-1)+'" width="'+(cw-2)+'" height="'+(cw-2)+'" class="awk"/>':'');
@@ -681,7 +683,9 @@ function adviceBlock(host,D,p,role){
         cards(pool)+
         '<div class="adv-terms">'+Object.keys(ATERM).filter(t=>A.params.weights[role]?.[t]).map(t=>{const v=pool.z[t];return '<span title="poids '+num(A.params.weights[role][t],1)+'"><small>'+ATERM[t]+'</small><b style="color:'+(v>=0?'var(--win)':'var(--red)')+'">'+num(v,2,1)+' σ</b></span>'}).join('')+'<span><small>Total</small><b>'+num(pool.z.total,2,1)+' σ</b></span></div>'+
         '<h3 class="adv-sub">Top 5 bans <small>survole un ban pour le détail</small></h3><div class="adv-bans">'+bansBox(ptitle(pool,sel)+(pool.detected?' (pas un conseil)':''),pool.champs,pool.bans)+'</div>'+
-        '<div class="cbody adv-graph"><div class="scroll">'+graph(pool)+'</div></div>'+
+        '<h3 class="adv-sub">Matchups du pool <small>Δ2 face aux adversaires du poste choisi, triés par couverture</small></h3>'+
+        '<div class="bar mu-bar">'+Object.keys(LANE_FR).map(l=>'<button type="button" data-mu="'+l+'" class="'+(l===muLane?'on':'')+'">vs '+LANE_FR[l]+'</button>').join('')+'</div>'+
+        '<div class="cbody adv-graph"><div class="scroll mu-host"></div></div>'+
         '<h3 class="adv-sub">Synergies du pool <small>Δ2 avec les alliés du poste choisi, triés par couverture</small></h3>'+
         '<div class="bar syn-bar">'+synLanes.map(l=>'<button type="button" data-syn="'+l+'" class="'+(l===synLane?'on':'')+'">avec '+LANE_FR[l]+'</button>').join('')+'</div>'+
         '<div class="cbody adv-graph"><div class="scroll syn-host"></div></div>'+
@@ -698,6 +702,11 @@ function adviceBlock(host,D,p,role){
         host.querySelector('.syn-host').innerHTML=T?graph(pool,T,true):'<p class="legend">Synergies indisponibles : relance python pool_advice.py puis redémarre python serve.py.</p>';
         host.querySelectorAll('[data-syn]').forEach(b=>b.classList.toggle('on',b.dataset.syn===synLane))};
       fillSyn();
+      const fillMu=()=>{const T=muLane===myLane?RD:RD.mu&&RD.mu[muLane];
+        host.querySelector('.mu-host').innerHTML=T?graph(pool,T):'<p class="legend">Matchups hors lane indisponibles : relance python pool_advice.py puis redémarre python serve.py.</p>';
+        host.querySelectorAll('[data-mu]').forEach(b=>b.classList.toggle('on',b.dataset.mu===muLane))};
+      fillMu();
+      host.querySelectorAll('[data-mu]').forEach(b=>b.onclick=()=>{muLane=b.dataset.mu;fillMu()});
       host.querySelectorAll('[data-syn]').forEach(b=>b.onclick=()=>{synLane=b.dataset.syn;fillSyn()});
       host.querySelectorAll('.adv-pick button').forEach(b=>b.onclick=()=>{sel=+b.dataset.i;draw()});
       // complétion (image + nom, filtrée à la frappe) pour chaque ligne ; un clic ou Entrée ajoute le champion
