@@ -36,7 +36,7 @@ J'ai donc construit **Archives de la Faille** : un pipeline de données complet,
 | Compétence | Mise en œuvre dans le projet |
 |---|---|
 | **Collecte & ingénierie de données** | Client API Riot avec gestion du rate-limit, reprise sur interruption, cache incrémental des parties SoloQ/Flex de la saison |
-| **Échantillonnage & statistiques descriptives** | Constitution d'un échantillon de **~2 300 joueurs Émeraude+** stratifié par rang et par rôle → percentiles 1 à 100 de chaque stat |
+| **Échantillonnage & statistiques descriptives** | Constitution d'un échantillon de **~4 700 joueurs Émeraude+** stratifié par rang et par rôle → percentiles 1 à 100 de chaque stat |
 | **Inférence & correction de biais** | *True winrate* : correction du biais de sélection (matchups et synergies repondérés par les pick rates) |
 | **Estimation bayésienne / shrinkage** | Winrates lissés par prior bêta, rétrécissement empirique des Δ2 de matchups selon leur erreur standard |
 | **Optimisation combinatoire** | Recherche exhaustive ou échantillonnée (jusqu'à 600 000 pools), score multi-critères normalisé en écarts-types, contraintes |
@@ -150,7 +150,7 @@ Les images (champions, items, runes, sorts, carte) viennent de [Data Dragon](htt
 <details>
 <summary><b>Δ2 : l'avantage d'un matchup, corrigé</b></summary>
 
-Le winrate brut d'un champion A contre B est biaisé : si A est fort sur le patch, il gagne contre tout le monde. Le **Δ2** mesure l'écart entre le winrate observé de la paire et celui attendu d'après les *true winrates* des deux champions, moyenné sur plusieurs patchs avec un intervalle de confiance à 95 %.
+Le winrate brut d'un champion A contre B est biaisé : si A est fort sur le patch, il gagne contre tout le monde. Le **Δ2** mesure l'écart entre le winrate observé de la paire et celui attendu d'après les *true winrates* des deux champions, moyenné sur plusieurs patchs avec un intervalle de confiance à 95 %. La métrique Δ2 est reprise des travaux de [@Jayensee](https://www.youtube.com/@Jayensee).
 
 Les Δ2 sont ensuite **rétrécis** (shrinkage empirique bayésien) vers la moyenne du champion : `Δ2* = μ + (Δ2 − μ) · τ² / (τ² + SE²)`. Un matchup observé sur peu de parties est ainsi ramené vers la moyenne au lieu de dominer l'optimisation.
 </details>
@@ -168,7 +168,7 @@ Les Δ2 sont ensuite **rétrécis** (shrinkage empirique bayésien) vers la moye
 <summary><b>Percentiles Émeraude+</b></summary>
 
 1. Pool de joueurs Émeraude+ échantillonné proportionnellement à la répartition des rangs (~12 000 comptes) ;
-2. Profils agrégés : rôle principal + ~30 parties par joueur, quota par rôle (~2 300 profils retenus) ;
+2. Profils agrégés : rôle principal + ~30 parties par joueur, quota par rôle (~4 700 profils retenus) ;
 3. Percentiles 1 → 100 par rôle et par stat, utilisés pour les radars et les badges.
 
 La collecte (~70 requêtes par joueur, clé API limitée) est interruptible et reprend où elle s'était arrêtée.
@@ -185,19 +185,21 @@ Le notebook `team_pool.ipynb` étend l'optimiseur à l'équipe entière : **desc
 ## 🏗️ Architecture
 
 ```
-┌──────────────┐    ┌───────────────────────┐    ┌────────────────────┐    ┌──────────────┐
-│  API Riot    │──▶│ download.py / ranked.py│──▶│  stats.py           │──▶│              │
-│  (matchs,    │    │ cache incrémental      │    │ stats par partie   │    │              │
-│  timelines)  │    └───────────────────────┘    │ replay.py          │    │  serve.py    │
-│              │                                 │ données du replay  │    │              │
-└──────────────┘                                 └────────────────────┘    │  (WSGI,      │──▶ site/ (HTML/CSS/JS,
-┌──────────────┐    ┌───────────────────────┐    ┌────────────────────┐    │  Gunicorn)   │    graphes SVG faits main)
-│ Données méta │──▶│ notebooks Jupyter      │──▶│ prepare_data.py     │──▶│              │
-│ (patchs)     │    │ Δ2, blindability,      │    │ pool_advice.py     │    │  API :       │
-└──────────────┘    │ percentiles            │    │ (précalculs JSON)  │    │  /pool_advice│
-                    └───────────────────────┘    └────────────────────┘    │  /champion   │
-                                                                           │  /replay     │
-                                                                           └──────────────┘
+┌──────────────┐    ┌─────────────────────────┐    ┌────────────────────┐    ┌──────────────┐
+│ API Riot     │───▶│ download.py / ranked.py │───▶│ stats.py           │───▶│              │
+│ (matchs,     │    │ cache incrémental       │    │ stats par partie   │    │              │
+│ timelines)   │    └─────────────────────────┘    │ replay.py          │    │              │
+│              │                                   │ données du replay  │    │              │
+└──────────────┘                                   └────────────────────┘    │ serve.py     │
+┌──────────────┐    ┌─────────────────────────┐    ┌────────────────────┐    │              │───▶ site/ (HTML/CSS/JS,
+│ Données méta │───▶│ notebooks Jupyter       │───▶│ prepare_data.py    │───▶│ (WSGI,       │     graphes SVG faits main)
+│ (patchs)     │    │ Δ2, blindability,       │    │ pool_advice.py     │    │ Gunicorn)    │
+└──────────────┘    │ percentiles             │    │ (précalculs JSON)  │    │              │
+                    └─────────────────────────┘    └────────────────────┘    │ API :        │
+                                                                             │ /pool_advice │
+                                                                             │ /champion    │
+                                                                             │ /replay      │
+                                                                             └──────────────┘
 ```
 
 | Fichier | Rôle |
