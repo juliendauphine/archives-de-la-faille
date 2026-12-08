@@ -407,17 +407,21 @@ function player(D){
   '<div class="stats"><div class="st"><small>'+(fromRanked?'Parties classées':'Parties')+'</small><b>'+B.length+'</b><small>'+w+' V · '+(B.length-w)+' D</small></div>'+
   '<div class="st"><small>Victoires</small><b>'+num(o.wr)+' %</b><small>'+w+' sur '+B.length+'</small></div>'+
   '<div class="st"><small>KDA</small><b>'+num(o.kda,2)+'</b><small>'+av('k')+' / '+av('d')+' / '+av('a')+'</small></div></div></section>'+
-  '<nav class="ptabs" role="tablist"><button role="tab" data-t="data">Statistiques</button><button role="tab" data-t="pool">Champion pool</button></nav>'+
+  '<nav class="ptabs" role="tablist"><button role="tab" data-t="data">Statistiques</button><button role="tab" data-t="pool">Champion pool</button><button role="tab" data-t="build">Construire mon pool</button></nav>'+
   '<div class="tabp" data-t="data">'+
   emeraldBadges(D,p,role,R)+
   playerRecords(D,B,p,qOf)+
   '<div id="radar"></div><div id="scatter"></div><h2 style="margin:24px 0 10px">Champions joués en '+roleName(role)+(fromRanked?' <small>(SoloQ + Flex de la saison)</small>':'')+'</h2><div id="ct"></div>'+
   '<p class="legend">Stats de '+esc(name)+' uniquement en '+roleName(role)+(fromRanked?', sur ses parties SoloQ et Flex de la saison (aucune partie dans le dossier)':'')+'. Clique sur un en-tête pour trier. Couleurs comparées entre ses champions.</p></div>'+
-  '<div class="tabp" data-t="pool">'+championPool(D,p,role)+'</div>';
+  '<div class="tabp" data-t="pool">'+championPool(D,p,role)+'</div>'+
+  '<div class="tabp" data-t="build"><div id="build"></div></div>';
+  // construction guidée : calculée côté serveur, chargée seulement à la première ouverture de l'onglet
+  let built=false;
   const tab=t=>{app.querySelectorAll('.ptabs button').forEach(b=>{const on=b.dataset.t===t;b.classList.toggle('on',on);b.setAttribute('aria-selected',on)});
-    app.querySelectorAll('.tabp').forEach(x=>x.hidden=x.dataset.t!==t)};
-  app.querySelectorAll('.ptabs button').forEach(b=>b.onclick=()=>{tab(b.dataset.t);location.hash=b.dataset.t==='pool'?'pool':'stats'});
-  tab(location.hash==='#pool'?'pool':'data');
+    app.querySelectorAll('.tabp').forEach(x=>x.hidden=x.dataset.t!==t);
+    if(t==='build'&&!built){built=true;poolBuilder($('#build'),D,p,role)}};
+  app.querySelectorAll('.ptabs button').forEach(b=>b.onclick=()=>{tab(b.dataset.t);location.hash=b.dataset.t==='data'?'stats':b.dataset.t});
+  tab(location.hash==='#pool'?'pool':location.hash==='#build'?'build':'data');
   ctable($('#ct'),L,{key:'n',dir:-1},cols);
   chartBlock($('#radar'),D,p,role,'Radar',radarRender(D,p,role));
   chartBlock($('#scatter'),D,p,role,'Champions : winrate et écart d’or @15',scatterRender(p,role));
@@ -455,7 +459,6 @@ function championPool(D,p,role){
   const {G,L}=poolScores(D,p,role),top=L.slice(0,POOL.top);
   if(!top.length)return '<p class="empty">Aucun champion joué au moins '+POOL.min+' fois en '+roleName(role)+' cette saison.</p><div id="advice"></div><div id="blind"></div>';
   const max=top[0].score,share=o=>Math.round(100*o.n/G.length);
-  const wrc=v=>v>=55?'var(--win)':v>=50?'var(--blue)':v>=45?'var(--gold)':'var(--red)';
   const kdc=v=>v>=4?'var(--win)':v>=3?'var(--blue)':v>=2?'var(--gold)':'var(--red)';
   const ring=v=>'<svg class="cp-ring" viewBox="0 0 36 36"><circle cx="18" cy="18" r="15.9" pathLength="100"/><circle cx="18" cy="18" r="15.9" pathLength="100" style="stroke:'+wrc(v)+'" stroke-dasharray="'+v.toFixed(1)+' 100"/></svg>';
   return '<section class="pool"><h2>Champion pool en '+roleName(role)+' <small>'+G.length+' parties · dossier + SoloQ + Flex de la saison</small></h2>'+
@@ -487,6 +490,115 @@ function divColor(v,lim){
     return 'rgb('+ca.map((c,k)=>Math.round(c+(cb[k]-c)*f)).join(',')+')'}
   return 'rgb(11,138,100)';
 }
+// ---------- éléments partagés : champion pool conseillé (adviceBlock) et construction guidée (poolBuilder) ----------
+const cname=c=>esc(NAMES[champId(c)]||c);
+// couleurs : winrate (%) et chance d’être contré (0-1)
+const wrc=v=>v>=55?'var(--win)':v>=50?'var(--blue)':v>=45?'var(--gold)':'var(--red)';
+const pcc=v=>v<.3?'var(--win)':v<.5?'var(--gold)':'var(--red)';
+const svgIcon=(c,x,y,s,extra)=>'<image href="https://ddragon.leagueoflegends.com/cdn/'+VER+'/img/champion/'+encodeURIComponent(champId(c))+'.png" x="'+x+'" y="'+y+'" width="'+s+'" height="'+s+'"'+(extra||'')+'><title>'+cname(c)+'</title></image>';
+// parties du joueur par champion sur le rôle (dossier + SoloQ + Flex) : {n, w, k, d, a}
+function champGames(D,p,role){
+  const {G}=poolScores(D,p,role),byC={};
+  G.forEach(r=>{const o=byC[champId(r.champ)]??={n:0,w:0,k:0,d:0,a:0};o.n++;o.w+=r.win?1:0;o.k+=r.k;o.d+=r.d;o.a+=r.a});
+  return byC;
+}
+// cartes des champions d'un pool ; o = {role, RD (données du rôle), must, byC, tag?(c) -> [html des étiquettes, classe] }
+function poolCards(pool,o){
+  const {role,RD,must,byC}=o,o_tag=o.tag||(()=>null),nm=cname;
+  return '<div class="pool-grid">'+pool.champs.map(c=>{
+  const o=byC[champId(c)],isMain=c===pool.main,isBlind=c===pool.blind,pc=RD.p_counter[c],tg=o_tag(c);
+  return '<article class="cp'+(tg?' '+tg[1]:isMain?' main':isBlind?' blindp':'')+'">'+
+    '<div class="cp-art" style="background-image:url(\'https://ddragon.leagueoflegends.com/cdn/img/champion/loading/'+encodeURIComponent(champId(c))+'_0.jpg\')">'+
+    (must[c]?'<span class="cp-rank" title="Obligatoire ('+esc(must[c])+')">★</span>':'')+
+    '<span class="cp-tags">'+(tg?tg[0]:(isMain?'<span class="cp-tag">Main</span>':'')+(isBlind?'<span class="cp-tag blind">Blind pick</span>':''))+'</span></div>'+
+    '<div class="cp-body"><h3>'+champLink(c,role,nm(c))+'</h3><div class="cp-stats">'+
+    (o?'<div><b>'+o.n+'</b><small>parties en '+roleName(role)+'</small></div>'+
+       '<div><b style="color:'+wrc(100*o.w/o.n)+'">'+num(100*o.w/o.n)+' %</b><small>'+o.w+' V · '+(o.n-o.w)+' D · '+num((o.k+o.a)/Math.max(1,o.d),2)+' KDA</small></div>'
+      :'<div><b class="cp-new">À apprendre</b><small>jamais joué en '+roleName(role)+'</small></div>')+
+    '<div><b style="color:'+pcc(pc)+'">'+(pc==null?'–':num(100*pc)+' %')+'</b><small>chance d’être contré'+(pc<.3?' · très bon blind':pc<.5?' · blind correct':'')+'</small></div>'+
+    (must[c]?'<div><small>Obligatoire : '+esc(must[c])+'</small></div>':'')+
+    '</div></div></article>'}).join('')+'</div>';
+}
+// T = {opps, pr, d2} : adversaires de lane (RD) ou alliés d'une lane (RD.syn[lane]) ; syn = graphe des synergies
+function poolGraph(pool,T,syn,opt){
+  const {X,RD,must}=opt,nm=cname,icon=svgIcon;T=T||RD;
+  const champs=pool.champs.filter(c=>T.d2[c]),k=champs.length,opps=T.opps;
+  if(!k||!opps.length)return '<p class="legend">Pas de données Δ2 pour ce pool.</p>';
+  const rows=champs.map(c=>T.d2[c]);
+  const cover=opps.map((_,j)=>{const v=rows.map(r=>r[j]).filter(x=>x!=null).sort((a,b)=>b-a).slice(0,X);return v.length?v.reduce((a,b)=>a+b,0)/v.length:0});
+  const ord=opps.map((_,j)=>j).sort((a,b)=>cover[b]-cover[a]);
+  const all=rows.flat().filter(x=>x!=null).map(Math.abs).sort((a,b)=>a-b);
+  const lim=Math.max(2.5,all[Math.floor(all.length*.95)]||0);
+  const cw=40,L=220,n=ord.length,W=L+n*cw+80,yPR=10,hPR=110,yCV=yPR+hPR+18,hCV=150,yHM=yCV+hCV+18,ch=38,yIC=yHM+k*ch+12,H=yIC+cw+110;
+  const maxPR=Math.max(...T.pr),cvMax=Math.max(lim*.6,...cover.map(Math.abs));
+  const cy=v=>yCV+hCV/2-(v/cvMax)*(hCV/2);
+  let s='<svg viewBox="0 0 '+W+' '+H+'" width="'+W+'" height="'+H+'" class="adv-svg" role="img" aria-label="Couverture des '+(syn?'synergies':'matchups')+' du pool">';
+  s+='<text x="'+(L-10)+'" y="'+(yPR+hPR/2+4)+'" class="al" text-anchor="end">Pick rate %</text>';
+  s+='<text x="'+(L-10)+'" y="'+(yCV+hCV/2+4)+'" class="al" text-anchor="end">Couverture top-'+X+'</text>';
+  s+='<line x1="'+L+'" x2="'+(L+n*cw)+'" y1="'+cy(0)+'" y2="'+cy(0)+'" class="ax"/>';
+  ord.forEach((j,c)=>{const x=L+c*cw,o=opps[j],pr=T.pr[j],v=cover[j],hp=hPR*pr/maxPR;
+    s+='<rect x="'+(x+3)+'" y="'+(yPR+hPR-hp).toFixed(1)+'" width="'+(cw-6)+'" height="'+hp.toFixed(1)+'" class="apr"><title>'+esc(o)+' · '+num(pr,2)+' %</title></rect>';
+    s+='<rect x="'+(x+3)+'" y="'+Math.min(cy(v),cy(0)).toFixed(1)+'" width="'+(cw-6)+'" height="'+Math.abs(cy(v)-cy(0)).toFixed(1)+'" fill="'+divColor(v,lim)+'" class="acv"><title>'+esc(o)+' · top-'+X+' '+num(v,2,1)+'</title></rect>';
+    champs.forEach((ch_,i)=>{const d=rows[i][j],y=yHM+i*ch;
+      s+=d==null?'<rect x="'+(x+1)+'" y="'+(y+1)+'" width="'+(cw-2)+'" height="'+(ch-2)+'" class="ana"><title>'+(!syn&&champId(ch_)===champId(o)?'Même champion : impossible en draft':'Pas de données')+'</title></rect><text x="'+(x+cw/2)+'" y="'+(y+ch/2+4)+'" class="at amute" text-anchor="middle">—</text>'
+        :'<rect x="'+(x+1)+'" y="'+(y+1)+'" width="'+(cw-2)+'" height="'+(ch-2)+'" fill="'+divColor(d,lim)+'"><title>'+nm(ch_)+(syn?' avec ':' vs ')+esc(o)+' : '+num(d,1,1)+' pts</title></rect><text x="'+(x+cw/2)+'" y="'+(y+ch/2+4)+'" class="at" text-anchor="middle" fill="'+(Math.abs(d)>lim*.6?'#fff':'#222')+'">'+num(d,1,1)+'</text>'});
+    const weak=v<0;
+    s+=icon(o,x+2,yIC,cw-4,' clip-path="url(#aclip)"')+(weak?'<rect x="'+(x+1)+'" y="'+(yIC-1)+'" width="'+(cw-2)+'" height="'+(cw-2)+'" class="awk"/>':'');
+    s+='<text transform="translate('+(x+cw/2+5)+','+(yIC+cw+6)+') rotate(-90)" text-anchor="end" class="an'+(weak?' aw':'')+'">'+esc(o)+'</text>'});
+  champs.forEach((c,i)=>{const y=yHM+i*ch;
+    s+=icon(c,L-ch-2,y+1,ch-2);
+    s+='<text x="'+(L-ch-10)+'" y="'+(y+ch/2+5)+'" text-anchor="end" class="ar">'+(must[c]?'★ ':'')+nm(c)+' <tspan class="amute">'+(RD.p_counter[c]==null?'–':num(100*RD.p_counter[c])+' %')+'</tspan></text>'});
+  // légende de couleur
+  const gx=L+n*cw+18;
+  [-lim,-lim/2,0,lim/2,lim].forEach((v,i)=>{s+='<rect x="'+gx+'" y="'+(yHM+i*(k*ch/5))+'" width="16" height="'+(k*ch/5)+'" fill="'+divColor(-v,lim)+'"/>'});
+  s+='<text x="'+(gx+20)+'" y="'+(yHM+10)+'" class="al">+'+num(lim,1)+'</text><text x="'+(gx+16)+'" y="'+(yHM+k*ch)+'" class="al">−'+num(lim,1)+'</text><text x="'+gx+'" y="'+(yHM-4)+'" class="al">Δ pts</text>';
+  return s+'<defs><clipPath id="aclip" clipPathUnits="objectBoundingBox"><rect width="1" height="1" rx=".12"/></clipPath></defs></svg>';
+}
+// réponses d'un pool à un adversaire, triées par Δ2 décroissant ; avec prio (ordre du pool), celles à moins de tol pt
+// du meilleur Δ2 passent dans l'ordre de prio (main, puis blind / comfort, puis side picks dans leur ordre)
+const PRIO_TOL=.3;
+function prioOrder(pts,prio,tol=PRIO_TOL){
+  pts=[...pts].sort((a,b)=>b.v-a.v);
+  if(!prio||!pts.length)return pts;
+  const mx=pts[0].v,ix=c=>{const i=prio.indexOf(c);return i<0?1e9:i};
+  return [...pts.filter(p=>p.v>=mx-tol).sort((a,b)=>ix(a.c)-ix(b.c)||b.v-a.v),...pts.filter(p=>p.v<mx-tol)];
+}
+// qui jouer : pour chaque adversaire de lane (trié par pick rate), les champions du pool placés selon leur Δ2 ; le n°1 est la réponse prioritaire
+// prio (optionnel) : ordre du pool pour départager les réponses quasi équivalentes (voir prioOrder)
+function poolPickGuide(pool,RD,role,prio){
+  const nm=cname,icon=svgIcon;
+  const champs=pool.champs.filter(c=>RD.d2[c]),opps=RD.opps.map((o,j)=>({o,j,pr:RD.pr[j]})).sort((a,b)=>b.pr-a.pr);
+  const vals=champs.flatMap(c=>RD.d2[c]).filter(v=>v!=null).map(Math.abs).sort((a,b)=>a-b);
+  // échelle sur le max (et pas un percentile) : sinon les gros Δ2 débordent dans la colonne de droite
+  const lim=Math.max(3,Math.ceil(vals[vals.length-1]||3));
+  const L=230,AW=560,R=230,W=L+AW+R,rh=40,top=50,H=top+opps.length*rh+10,ic=28;
+  const xv=v=>L+AW/2+(v/lim)*(AW/2-ic/2);
+  let s='<svg viewBox="0 0 '+W+' '+H+'" width="'+W+'" height="'+H+'" class="adv-svg pg-svg" role="img" aria-label="Champion à jouer en priorité contre chaque adversaire">';
+  for(let t=-lim;t<=lim;t++){const x=xv(t);s+='<line x1="'+x+'" x2="'+x+'" y1="'+(top-6)+'" y2="'+(H-6)+'" class="'+(t?'pgg':'pg0')+'"/>'+(t%Math.max(1,Math.round(lim/3))===0?'<text x="'+x+'" y="'+(top-12)+'" text-anchor="middle" class="al">'+(t>0?'+':t<0?'−':'')+Math.abs(t)+'</text>':'')}
+  s+='<text x="'+(L+AW/2)+'" y="14" text-anchor="middle" class="al">Δ2 en lane (pts de winrate) — à droite = bon matchup pour toi</text>';
+  s+='<text x="'+(L+AW+16)+'" y="'+(top-12)+'" class="al">À jouer en priorité</text>';
+  opps.forEach(({o,j,pr},r)=>{
+    const y=top+r*rh,cy=y+rh/2;
+    if(r%2)s+='<rect x="0" y="'+y+'" width="'+W+'" height="'+rh+'" class="pgz"/>';
+    s+=icon(o,8,cy-ic/2,ic)+'<text x="'+(8+ic+8)+'" y="'+(cy-1)+'" class="ar"><a href="'+champHref(o,role)+'" class="cplink">'+esc(o)+'</a></text><text x="'+(8+ic+8)+'" y="'+(cy+13)+'" class="al">'+num(pr,1)+' % pick</text>';
+    const pts=champs.map(c=>({c,v:RD.d2[c][j]})).filter(p=>p.v!=null).sort((a,b)=>b.v-a.v);
+    if(!pts.length)return;
+    const rk=prioOrder(pts,prio);
+    // icônes : du pire au meilleur, la réponse prioritaire en dernier (au-dessus) ; décalage vertical si elles se chevauchent
+    const pos=pts.map(p=>({...p,x:xv(p.v)}));let last=-1e9,flip=1;
+    [...pos].reverse().forEach(p=>{p.dy=Math.abs(p.x-last)<ic*.8?(flip=-flip)*6:0;last=p.x});
+    const bp=pos.find(p=>p.c===rk[0].c);
+    [...pos].reverse().filter(p=>p!==bp).concat([bp]).forEach(p=>{
+      const best=p===bp,sz=best?ic+4:ic-4;
+      s+='<g class="'+(best?'pgb':'pgo')+'">'+(best?'<rect x="'+(p.x-sz/2-2)+'" y="'+(cy+p.dy-sz/2-2)+'" width="'+(sz+4)+'" height="'+(sz+4)+'" rx="5" class="pgr" style="stroke:'+(p.v>=0?'var(--gold)':'#e67e22')+'"/>':'')+
+        icon(p.c,p.x-sz/2,cy+p.dy-sz/2,sz).replace('</title>',' : '+num(p.v,1,1)+' pts contre '+esc(o)+'</title>')+'</g>'});
+    const b=rk[0],b2=rk[1];
+    s+=icon(b.c,L+AW+16,cy-ic/2,ic)+'<text x="'+(L+AW+16+ic+8)+'" y="'+(cy-1)+'" class="ar"><a href="'+champHref(b.c,role)+'" class="cplink">'+nm(b.c)+'</a> <tspan style="fill:'+(b.v>=0?'var(--win)':'#e67e22')+';font-weight:700">'+num(b.v,1,1)+'</tspan></text>'+
+      '<text x="'+(L+AW+16+ic+8)+'" y="'+(cy+13)+'" class="al">'+(b.v<0?'aucune bonne réponse':b2?'puis '+nm(b2.c)+' '+num(b2.v,1,1):'')+'</text>';
+  });
+  return s+'</svg>';
+}
+
 function adviceBlock(host,D,p,role){
   if(!host)return;
   getAdvice().then(A=>{
@@ -503,14 +615,11 @@ function adviceBlock(host,D,p,role){
     // mode du blind pick : chance d'être contré « matchups seuls » ou « + synergies alliées » (défaut = pool_advice.json)
     const bm0=A.params.blind_mode||'matchups_synergies',BMODES=[['matchups_synergies','+ synergies alliées'],['matchups','Matchups seuls']];
     const bmName=m=>(BMODES.find(x=>x[0]===m)||[0,m])[1];
-    let ban=[],lock=[...autoLock],appBan=[],appLock=[...autoLock],bm=bm0,appBm=bm0,busy=false,err='',focusK=null,quiet=false;
+    let ban=[],lock=[...autoLock],appBan=[],appLock=[...autoLock],bm=bm0,appBm=bm0,busy=false,err='',focusK=null;
     const isDefault=(b,l,m)=>!b.length&&String(l)===String(autoLock)&&m===bm0;
-    const {G}=poolScores(D,p,role),byC={};
-    G.forEach(r=>{const o=byC[champId(r.champ)]??={n:0,w:0,k:0,d:0,a:0};o.n++;o.w+=r.win?1:0;o.k+=r.k;o.d+=r.d;o.a+=r.a});
+    const byC=champGames(D,p,role);
     let must={};const setMust=()=>{must={};P.must.forEach(m=>must[m.c]=m.reason)};setMust();
     const X=A.params.top_x,nm=c=>esc(NAMES[champId(c)]||c);
-    const wrc=v=>v>=55?'var(--win)':v>=50?'var(--blue)':v>=45?'var(--gold)':'var(--red)';
-    const pcc=v=>v<.3?'var(--win)':v<.5?'var(--gold)':'var(--red)';
     // pool détecté (champion pool actuel du joueur) en tête de liste, pour comparer sa couverture : ce n'est pas un conseil
     const LIST=()=>(P.start&&P.start.z?[{...P.start,detected:true}]:[]).concat(P.pools),off=()=>LIST().length-P.pools.length;
     const sel0=()=>off();   // sélection par défaut : le pool conseillé n°1
@@ -521,54 +630,10 @@ function adviceBlock(host,D,p,role){
     let synLane=myLane==='support'?'bottom':myLane==='bottom'?'support':myLane==='jungle'?'middle':'jungle';
     // matchups : lane adverse affichée (par défaut celle du joueur)
     let muLane=myLane;
-    const icon=(c,x,y,s,extra)=>'<image href="https://ddragon.leagueoflegends.com/cdn/'+VER+'/img/champion/'+encodeURIComponent(champId(c))+'.png" x="'+x+'" y="'+y+'" width="'+s+'" height="'+s+'"'+(extra||'')+'><title>'+nm(c)+'</title></image>';
-    const cards=pool=>'<div class="pool-grid">'+pool.champs.map(c=>{
-      const o=byC[champId(c)],isMain=c===pool.main,isBlind=c===pool.blind,pc=RD.p_counter[c];
-      return '<article class="cp'+(isMain?' main':isBlind?' blindp':'')+'">'+
-        '<div class="cp-art" style="background-image:url(\'https://ddragon.leagueoflegends.com/cdn/img/champion/loading/'+encodeURIComponent(champId(c))+'_0.jpg\')">'+
-        (must[c]?'<span class="cp-rank" title="Obligatoire ('+esc(must[c])+')">★</span>':'')+
-        '<span class="cp-tags">'+(isMain?'<span class="cp-tag">Main</span>':'')+(isBlind?'<span class="cp-tag blind">Blind pick</span>':'')+'</span></div>'+
-        '<div class="cp-body"><h3>'+champLink(c,role,nm(c))+'</h3><div class="cp-stats">'+
-        (o?'<div><b>'+o.n+'</b><small>parties en '+roleName(role)+'</small></div>'+
-           '<div><b style="color:'+wrc(100*o.w/o.n)+'">'+num(100*o.w/o.n)+' %</b><small>'+o.w+' V · '+(o.n-o.w)+' D · '+num((o.k+o.a)/Math.max(1,o.d),2)+' KDA</small></div>'
-          :'<div><b class="cp-new">À apprendre</b><small>jamais joué en '+roleName(role)+'</small></div>')+
-        '<div><b style="color:'+pcc(pc)+'">'+(pc==null?'–':num(100*pc)+' %')+'</b><small>chance d’être contré'+(pc<.3?' · très bon blind':pc<.5?' · blind correct':'')+'</small></div>'+
-        (must[c]?'<div><small>Obligatoire : '+esc(must[c])+'</small></div>':'')+
-        '</div></div></article>'}).join('')+'</div>';
+    const icon=svgIcon;
+    const cards=pool=>poolCards(pool,{role,RD,must,byC});
     // T = {opps, pr, d2} : adversaires de lane (RD) ou alliés d'une lane (RD.syn[lane]) ; syn = graphe des synergies
-    const graph=(pool,T=RD,syn=false)=>{
-      const champs=pool.champs.filter(c=>T.d2[c]),k=champs.length,opps=T.opps;
-      if(!k||!opps.length)return '<p class="legend">Pas de données Δ2 pour ce pool.</p>';
-      const rows=champs.map(c=>T.d2[c]);
-      const cover=opps.map((_,j)=>{const v=rows.map(r=>r[j]).filter(x=>x!=null).sort((a,b)=>b-a).slice(0,X);return v.length?v.reduce((a,b)=>a+b,0)/v.length:0});
-      const ord=opps.map((_,j)=>j).sort((a,b)=>cover[b]-cover[a]);
-      const all=rows.flat().filter(x=>x!=null).map(Math.abs).sort((a,b)=>a-b);
-      const lim=Math.max(2.5,all[Math.floor(all.length*.95)]||0);
-      const cw=40,L=220,n=ord.length,W=L+n*cw+80,yPR=10,hPR=110,yCV=yPR+hPR+18,hCV=150,yHM=yCV+hCV+18,ch=38,yIC=yHM+k*ch+12,H=yIC+cw+110;
-      const maxPR=Math.max(...T.pr),cvMax=Math.max(lim*.6,...cover.map(Math.abs));
-      const cy=v=>yCV+hCV/2-(v/cvMax)*(hCV/2);
-      let s='<svg viewBox="0 0 '+W+' '+H+'" width="'+W+'" height="'+H+'" class="adv-svg" role="img" aria-label="Couverture des '+(syn?'synergies':'matchups')+' du pool">';
-      s+='<text x="'+(L-10)+'" y="'+(yPR+hPR/2+4)+'" class="al" text-anchor="end">Pick rate %</text>';
-      s+='<text x="'+(L-10)+'" y="'+(yCV+hCV/2+4)+'" class="al" text-anchor="end">Couverture top-'+X+'</text>';
-      s+='<line x1="'+L+'" x2="'+(L+n*cw)+'" y1="'+cy(0)+'" y2="'+cy(0)+'" class="ax"/>';
-      ord.forEach((j,c)=>{const x=L+c*cw,o=opps[j],pr=T.pr[j],v=cover[j],hp=hPR*pr/maxPR;
-        s+='<rect x="'+(x+3)+'" y="'+(yPR+hPR-hp).toFixed(1)+'" width="'+(cw-6)+'" height="'+hp.toFixed(1)+'" class="apr"><title>'+esc(o)+' · '+num(pr,2)+' %</title></rect>';
-        s+='<rect x="'+(x+3)+'" y="'+Math.min(cy(v),cy(0)).toFixed(1)+'" width="'+(cw-6)+'" height="'+Math.abs(cy(v)-cy(0)).toFixed(1)+'" fill="'+divColor(v,lim)+'" class="acv"><title>'+esc(o)+' · top-'+X+' '+num(v,2,1)+'</title></rect>';
-        champs.forEach((ch_,i)=>{const d=rows[i][j],y=yHM+i*ch;
-          s+=d==null?'<rect x="'+(x+1)+'" y="'+(y+1)+'" width="'+(cw-2)+'" height="'+(ch-2)+'" class="ana"><title>'+(!syn&&champId(ch_)===champId(o)?'Même champion : impossible en draft':'Pas de données')+'</title></rect><text x="'+(x+cw/2)+'" y="'+(y+ch/2+4)+'" class="at amute" text-anchor="middle">—</text>'
-            :'<rect x="'+(x+1)+'" y="'+(y+1)+'" width="'+(cw-2)+'" height="'+(ch-2)+'" fill="'+divColor(d,lim)+'"><title>'+nm(ch_)+(syn?' avec ':' vs ')+esc(o)+' : '+num(d,1,1)+' pts</title></rect><text x="'+(x+cw/2)+'" y="'+(y+ch/2+4)+'" class="at" text-anchor="middle" fill="'+(Math.abs(d)>lim*.6?'#fff':'#222')+'">'+num(d,1,1)+'</text>'});
-        const weak=v<0;
-        s+=icon(o,x+2,yIC,cw-4,' clip-path="url(#aclip)"')+(weak?'<rect x="'+(x+1)+'" y="'+(yIC-1)+'" width="'+(cw-2)+'" height="'+(cw-2)+'" class="awk"/>':'');
-        s+='<text transform="translate('+(x+cw/2+5)+','+(yIC+cw+6)+') rotate(-90)" text-anchor="end" class="an'+(weak?' aw':'')+'">'+esc(o)+'</text>'});
-      champs.forEach((c,i)=>{const y=yHM+i*ch;
-        s+=icon(c,L-ch-2,y+1,ch-2);
-        s+='<text x="'+(L-ch-10)+'" y="'+(y+ch/2+5)+'" text-anchor="end" class="ar">'+(must[c]?'★ ':'')+nm(c)+' <tspan class="amute">'+(RD.p_counter[c]==null?'–':num(100*RD.p_counter[c])+' %')+'</tspan></text>'});
-      // légende de couleur
-      const gx=L+n*cw+18;
-      [-lim,-lim/2,0,lim/2,lim].forEach((v,i)=>{s+='<rect x="'+gx+'" y="'+(yHM+i*(k*ch/5))+'" width="16" height="'+(k*ch/5)+'" fill="'+divColor(-v,lim)+'"/>'});
-      s+='<text x="'+(gx+20)+'" y="'+(yHM+10)+'" class="al">+'+num(lim,1)+'</text><text x="'+(gx+16)+'" y="'+(yHM+k*ch)+'" class="al">−'+num(lim,1)+'</text><text x="'+gx+'" y="'+(yHM-4)+'" class="al">Δ pts</text>';
-      return s+'<defs><clipPath id="aclip" clipPathUnits="objectBoundingBox"><rect width="1" height="1" rx=".12"/></clipPath></defs></svg>';
-    };
+    const graph=(pool,T=RD,syn=false)=>poolGraph(pool,T,syn,{X,RD,must});
     // bans : les 3 adversaires de la même lane qui menacent le plus le pool, pondérés par leur pick rate
     const BREASON={blind:['Counter du blind','rb'],global:['Counter global','rg'],both:['Blind + global','rbg']};
     const banTip=(b,blind)=>'<span class="tip" role="tooltip"><b>'+nm(b.c)+'</b> · '+roleName(role)+' · '+num(b.pr,1)+' % de pick<br>'+
@@ -585,35 +650,7 @@ function adviceBlock(host,D,p,role){
         '<span><b>'+champLink(b.c,role,nm(b.c))+' <em class="rs '+cls+'">'+lab+'</em></b><small>'+num(b.pr,1)+' % pick · '+(b.reason==='global'?'couverture <span style="color:'+(b.cover<0?'var(--red)':'var(--win)')+'">'+num(b.cover,1,1)+' pts</span>':'vs '+nm(B.blind)+' <span style="color:var(--red)">'+num(b.blind_d2,1,1)+' pts</span>')+'</small></span>'+banTip(b,B.blind)+'</li>'}).join('')+'</ol>'
         :'<p class="legend">Pas de champion pool actuel (aucun champion joué au moins '+POOL.min+' fois).</p>')+'</div>';
     // qui jouer : pour chaque adversaire de lane (trié par pick rate), les champions du pool placés selon leur Δ2 ; le n°1 est la réponse prioritaire
-    const pickGuide=pool=>{
-      const champs=pool.champs.filter(c=>RD.d2[c]),opps=RD.opps.map((o,j)=>({o,j,pr:RD.pr[j]})).sort((a,b)=>b.pr-a.pr);
-      const vals=champs.flatMap(c=>RD.d2[c]).filter(v=>v!=null).map(Math.abs).sort((a,b)=>a-b);
-      // échelle sur le max (et pas un percentile) : sinon les gros Δ2 débordent dans la colonne de droite
-      const lim=Math.max(3,Math.ceil(vals[vals.length-1]||3));
-      const L=230,AW=560,R=230,W=L+AW+R,rh=40,top=50,H=top+opps.length*rh+10,ic=28;
-      const xv=v=>L+AW/2+(v/lim)*(AW/2-ic/2);
-      let s='<svg viewBox="0 0 '+W+' '+H+'" width="'+W+'" height="'+H+'" class="adv-svg pg-svg" role="img" aria-label="Champion à jouer en priorité contre chaque adversaire">';
-      for(let t=-lim;t<=lim;t++){const x=xv(t);s+='<line x1="'+x+'" x2="'+x+'" y1="'+(top-6)+'" y2="'+(H-6)+'" class="'+(t?'pgg':'pg0')+'"/>'+(t%Math.max(1,Math.round(lim/3))===0?'<text x="'+x+'" y="'+(top-12)+'" text-anchor="middle" class="al">'+(t>0?'+':t<0?'−':'')+Math.abs(t)+'</text>':'')}
-      s+='<text x="'+(L+AW/2)+'" y="14" text-anchor="middle" class="al">Δ2 en lane (pts de winrate) — à droite = bon matchup pour toi</text>';
-      s+='<text x="'+(L+AW+16)+'" y="'+(top-12)+'" class="al">À jouer en priorité</text>';
-      opps.forEach(({o,j,pr},r)=>{
-        const y=top+r*rh,cy=y+rh/2;
-        if(r%2)s+='<rect x="0" y="'+y+'" width="'+W+'" height="'+rh+'" class="pgz"/>';
-        s+=icon(o,8,cy-ic/2,ic)+'<text x="'+(8+ic+8)+'" y="'+(cy-1)+'" class="ar"><a href="'+champHref(o,role)+'" class="cplink">'+esc(o)+'</a></text><text x="'+(8+ic+8)+'" y="'+(cy+13)+'" class="al">'+num(pr,1)+' % pick</text>';
-        const pts=champs.map(c=>({c,v:RD.d2[c][j]})).filter(p=>p.v!=null).sort((a,b)=>b.v-a.v);
-        if(!pts.length)return;
-        // icônes : du pire au meilleur pour que le n°1 soit dessiné au-dessus ; décalage vertical si elles se chevauchent
-        const pos=pts.map(p=>({...p,x:xv(p.v)}));let last=-1e9,flip=1;
-        [...pos].reverse().forEach((p,k)=>{p.dy=Math.abs(p.x-last)<ic*.8?(flip=-flip)*6:0;last=p.x;
-          const best=p===pos[0],sz=best?ic+4:ic-4;
-          s+='<g class="'+(best?'pgb':'pgo')+'">'+(best?'<rect x="'+(p.x-sz/2-2)+'" y="'+(cy+p.dy-sz/2-2)+'" width="'+(sz+4)+'" height="'+(sz+4)+'" rx="5" class="pgr" style="stroke:'+(p.v>=0?'var(--gold)':'#e67e22')+'"/>':'')+
-            icon(p.c,p.x-sz/2,cy+p.dy-sz/2,sz).replace('</title>',' : '+num(p.v,1,1)+' pts contre '+esc(o)+'</title>')+'</g>'});
-        const b=pos[0],b2=pos[1];
-        s+=icon(b.c,L+AW+16,cy-ic/2,ic)+'<text x="'+(L+AW+16+ic+8)+'" y="'+(cy-1)+'" class="ar"><a href="'+champHref(b.c,role)+'" class="cplink">'+nm(b.c)+'</a> <tspan style="fill:'+(b.v>=0?'var(--win)':'#e67e22')+';font-weight:700">'+num(b.v,1,1)+'</tspan></text>'+
-          '<text x="'+(L+AW+16+ic+8)+'" y="'+(cy+13)+'" class="al">'+(b.v<0?'aucune bonne réponse':b2?'puis '+nm(b2.c)+' '+num(b2.v,1,1):'')+'</text>';
-      });
-      return s+'</svg>';
-    };
+    const pickGuide=pool=>poolPickGuide(pool,RD,role);
     // scaling : winrate par durée de partie de chaque champion du pool, face à la moyenne du rôle
     const SCOL=['--sc1','--sc2','--sc3','--sc4','--sc5','--sc6'];
     const scaling=(pool,S)=>{
@@ -712,11 +749,12 @@ function adviceBlock(host,D,p,role){
       // complétion (image + nom, filtrée à la frappe) pour chaque ligne ; un clic ou Entrée ajoute le champion
       const label=c=>NAMES[champId(c)]||c;
       const lists={lock:()=>lock,ban:()=>ban};
-      const addC=(k,c)=>{
+      // keep = {hi, top} : la liste reste ouverte après un ajout, au même endroit (pour en ajouter plusieurs d'affilée)
+      const addC=(k,c,keep)=>{
         if(!c||lists[k]().includes(c))return;
         if(k==='lock'&&lock.length>=A.params.pool_size){err='Au plus '+A.params.pool_size+' champions lockés.';draw();return}
         if(k==='lock'){lock=[...lock,c];ban=ban.filter(x=>x!==c)}else{ban=[...ban,c];lock=lock.filter(x=>x!==c)}
-        err='';focusK=k;draw();
+        err='';focusK={k,...keep};draw();
       };
       host.querySelectorAll('.adv-row[data-k]').forEach(row=>{
         const k=row.dataset.k,inp=row.querySelector('input'),ul=row.querySelector('.adv-ac-list');
@@ -732,18 +770,19 @@ function adviceBlock(host,D,p,role){
           const on=ul.querySelector('li.on');if(on)on.scrollIntoView({block:'nearest'});
         };
         const close=()=>{ul.hidden=true;inp.setAttribute('aria-expanded','false')};
-        // après un ajout, le champ reprend le focus sans rouvrir la liste (elle recouvrirait la ligne du dessous)
-        inp.onfocus=()=>{if(quiet){quiet=false;return}hi=0;render()};
+        inp.onfocus=()=>{hi=0;render()};
         inp.onclick=()=>{if(ul.hidden){hi=0;render()}};
         inp.oninput=()=>{hi=0;render()};
         inp.onblur=()=>setTimeout(close,120);
         inp.onkeydown=e=>{
           if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();if(ul.hidden)return render();hi=(hi+(e.key==='ArrowDown'?1:-1)+hits.length)%Math.max(1,hits.length);render()}
-          else if(e.key==='Enter'){e.preventDefault();if(hits[hi])addC(k,hits[hi])}
+          else if(e.key==='Enter'){e.preventDefault();if(hits[hi])addC(k,hits[hi],{hi,top:ul.scrollTop})}
           else if(e.key==='Escape'){close()}};
-        ul.onmousedown=e=>{const li=e.target.closest('li[data-c]');if(li){e.preventDefault();addC(k,li.dataset.c)}};
+        ul.onmousedown=e=>{const li=e.target.closest('li[data-c]');if(li){e.preventDefault();addC(k,li.dataset.c,{hi:hits.indexOf(li.dataset.c),top:ul.scrollTop})}};
+        // après un ajout : le champ reprend le focus et la liste se rouvre à la même position
+        if(focusK&&focusK.k===k){const f=focusK;focusK=null;inp.focus();hi=f.hi||0;render();ul.scrollTop=f.top||0}
       });
-      if(focusK){const f=host.querySelector('.adv-row[data-k="'+focusK+'"] input');focusK=null;if(f){quiet=true;f.focus()}}
+      focusK=null;
       host.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{const c=b.dataset.rm;if(b.dataset.k==='lock')lock=lock.filter(x=>x!==c);else ban=ban.filter(x=>x!==c);err='';draw()});
       // changer le mode du blind pick relance tout de suite le calcul (avec les bans / locks en cours)
       host.querySelectorAll('[data-bm]').forEach(b=>b.onclick=()=>{if(b.dataset.bm===bm)return;bm=b.dataset.bm;err='';draw();host.querySelector('.adv-go').onclick()});
@@ -765,6 +804,319 @@ function adviceBlock(host,D,p,role){
     };
     draw();
   });
+}
+
+// ---------- construction guidée du champion pool (onglet « Construire mon pool », /pool_build_api) ----------
+// Étape 0 : réglages (taille 3-6, exclusions, hors méta autorisés, mode du blind) ; étape 1-2 : main détecté
+// (n°1 du score B, ≥ 20 % des parties et ≥ 15 parties) gardé en blind ou en comfort, sinon blind puis comfort ;
+// étape 3 : places restantes. Chaque candidat est noté côté serveur sur le pool final qu'il permet (complété au mieux).
+function champAc(row,source,onPick,restore){
+  // champ de complétion (image + nom, filtré à la frappe) : clic ou Entrée choisit le champion ;
+  // source() -> [{c, note?, rank?}] (rank : les plus hauts d'abord, par ex. le nombre de parties)
+  const inp=row.querySelector('input'),ul=row.querySelector('.adv-ac-list'),label=c=>NAMES[champId(c)]||c;
+  let hits=[],hi=0;
+  const render=()=>{const q=nz(inp.value);
+    hits=source().filter(o=>!q||nz(label(o.c)).includes(q)||nz(o.c).includes(q))
+      .sort((a,b)=>(q?(nz(label(b.c)).startsWith(q)-nz(label(a.c)).startsWith(q)):0)||((b.rank||0)-(a.rank||0))||label(a.c).localeCompare(label(b.c)));
+    hi=Math.min(hi,Math.max(0,hits.length-1));
+    ul.innerHTML=hits.length?hits.map((o,i)=>'<li role="option" data-c="'+esc(o.c)+'" class="'+(i===hi?'on':'')+'" aria-selected="'+(i===hi)+'">'+img(champId(o.c),24,1)+'<span>'+esc(label(o.c))+'</span>'+(o.note?'<small>'+o.note+'</small>':'')+'</li>').join(''):'<li class="none">Aucun champion</li>';
+    ul.hidden=false;inp.setAttribute('aria-expanded','true');const on=ul.querySelector('li.on');if(on)on.scrollIntoView({block:'nearest'})};
+  const close=()=>{ul.hidden=true;inp.setAttribute('aria-expanded','false')};
+  inp.onfocus=()=>{hi=0;render()};inp.oninput=()=>{hi=0;render()};inp.onblur=()=>setTimeout(close,120);
+  inp.onkeydown=e=>{if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();hi=(hi+(e.key==='ArrowDown'?1:-1)+hits.length)%Math.max(1,hits.length);render()}
+    else if(e.key==='Enter'){e.preventDefault();if(hits[hi])onPick(hits[hi].c,{hi,top:ul.scrollTop})}else if(e.key==='Escape')close()};
+  ul.onmousedown=e=>{const li=e.target.closest('li[data-c]');if(li){e.preventDefault();onPick(li.dataset.c,{hi:hits.findIndex(o=>o.c===li.dataset.c),top:ul.scrollTop})}};
+  // restore = {hi, top} : après un choix, la liste se rouvre à la même position (pour en choisir plusieurs d'affilée)
+  if(restore){inp.focus();hi=restore.hi||0;render();ul.scrollTop=restore.top||0}
+}
+function poolBuilder(host,D,p,role){
+  if(!host)return;
+  const name=p.split('#')[0],byC=champGames(D,p,role);
+  const BMODES=[['matchups_synergies','+ synergies alliées'],['matchups','Matchups seuls']];
+  // picks : [{c, slot: 'blind' | 'comfort' | 'fill'}] dans l'ordre de sélection ; main : champion choisi comme main
+  // (undefined = celui détecté, null = aucun) ; phase : type d'emplacement choisi pour le prochain champion (null = auto)
+  const S={step:'config',size:5,ex:[],off:null,bm:'matchups_synergies',main:undefined,phase:null,picks:[],cfg:null,data:null,busy:false,err:'',all:false,seq:0,keep:null};
+  const call=async extra=>{
+    const q=new URLSearchParams({p,r:role,size:S.size,bm:S.bm,ex:S.ex.join(','),...extra});
+    if(S.off)q.set('off',S.off.join(','));
+    const r=await fetch('pool_build_api?'+q);
+    if(r.status===404)throw new Error('le serveur ne connaît pas encore /pool_build_api, redémarre python serve.py');
+    const j=await r.json().catch(()=>{throw new Error('réponse invalide du serveur ('+r.status+')')});
+    if(!r.ok||j.error)throw new Error(j.error||r.status);
+    return j;
+  };
+  const SLOT={blind:['Blind pick','blind'],comfort:['Comfort pick','comfort'],fill:['Side pick','fill']};
+  const slotName=k=>SLOT[k][0];
+  // emplacements encore possibles : il faut un blind et un comfort ; les side picks remplissent le reste
+  const has=k=>S.picks.some(x=>x.slot===k);
+  const phases=()=>{const left=S.size-S.picks.length,need=(has('blind')?0:1)+(has('comfort')?0:1),a=[];
+    if(!has('blind'))a.push('blind');if(!has('comfort'))a.push('comfort');if(left>need)a.push('fill');return a};
+  const nextPhase=()=>{const a=phases();return a.includes(S.phase)?S.phase:a[0]};
+  const pts=v=>v==null?'–':'<b style="color:'+(v>=0?'var(--win)':'var(--red)')+'">'+num(v,2,1)+' pts</b>';
+  const sig=v=>'<b style="color:'+(v>=0?'var(--win)':'var(--red)')+'">'+num(v,2,1)+' σ</b>';
+  const pcTxt=v=>v==null?'<small>pas de données de blind</small>':'<b style="color:'+pcc(v)+'">'+num(100*v)+' %</b>';
+  const exp=o=>o.played?'<span class="pb-tag pl">'+o.n+' parties · '+num(o.wr)+' %</span>':'<span class="pb-tag new">À apprendre</span>';
+  // parties du joueur sur un champion (toutes, même sous le minimum du score B)
+  const games=c=>byC[champId(c)]||null;
+  const gTxt=c=>{const g=games(c);return g?g.n+' partie'+(g.n>1?'s':'')+' · '+num(100*g.w/g.n)+' %':''};
+  const allChamps=()=>[...new Set([...S.cfg.meta,...S.cfg.offmeta_all])];
+  const metaSet=()=>new Set(S.cfg.meta);
+  const mainC=()=>S.main===undefined?(S.cfg.main&&S.cfg.main.c)||null:S.main;
+  // charge l'étape courante (réglages, candidats ou récapitulatif) ; seq : ignore une réponse dépassée
+  const load=async()=>{
+    const seq=++S.seq;S.busy=true;S.err='';draw();
+    try{
+      const picked=S.picks.map(x=>x.c).join(','),blind=(S.picks.find(x=>x.slot==='blind')||{}).c||'';
+      const j=S.step==='pick'?await call({picked,phase:nextPhase()}):S.step==='done'?await call({picked,blind}):await call({});
+      if(seq!==S.seq)return;
+      if(!S.cfg||S.step==='config'){S.cfg=j;if(!S.off)S.off=[...j.offmeta]}
+      S.data=j;
+    }catch(e){if(seq!==S.seq)return;S.err=e.message||String(e)}
+    S.busy=false;draw();
+  };
+  const go=step=>{S.step=step;S.all=false;S.data=null;load()};
+  const start=()=>{S.picks=[];S.phase=null;const m=mainC();
+    if(m){S.ex=S.ex.filter(x=>x!==m);S.step='main';draw()}else go('pick')};
+  const choose=c=>{const ph=nextPhase();S.ex=S.ex.filter(x=>x!==c);S.picks.push({c,slot:ph});S.phase=null;go(S.picks.length>=S.size?'done':'pick')};
+  const back=()=>{const x=S.picks.pop();if(!x){S.step='config';draw();return}
+    if(x.c===mainC()&&!S.picks.length){S.step='main';draw();return}
+    S.phase=x.slot;go('pick')};
+  // en-tête : réglages en cours, emplacements du pool et retour en arrière
+  const stepper=()=>{
+    const empty=[];if(S.step==='pick')empty.push(nextPhase());
+    ['blind','comfort'].forEach(k=>{if(!has(k)&&!empty.includes(k))empty.push(k)});
+    return '<div class="pb-slots">'+Array.from({length:S.size},(_,i)=>{const x=S.picks[i],k=x?x.slot:empty[i-S.picks.length]||'fill';
+      return '<div class="pb-slot'+(x?' on '+SLOT[k][1]:'')+(i===S.picks.length&&S.step==='pick'?' cur':'')+'">'+(x?img(champId(x.c),40,1):'<span class="pb-empty">'+(i+1)+'</span>')+
+        '<span><small>'+slotName(k)+'</small><b>'+(x?cname(x.c):'—')+'</b></span></div>'}).join('')+'</div>'};
+  const navBar=()=>{const last=S.picks[S.picks.length-1],dis=S.busy?' disabled':'';
+    return '<div class="pb-nav">'+
+      (S.step!=='main'&&last?'<button type="button" data-act="back"'+dis+'>← '+(S.step==='done'?'Changer':'Retirer')+' '+cname(last.c)+'</button>':'<button type="button" data-act="config"'+dis+'>← Réglages</button>')+
+      (S.step==='done'?'<button type="button" class="adv-go" data-act="png"'+dis+'>Télécharger en PNG</button><button type="button" class="adv-go" data-act="pngd"'+dis+' title="Image + graphe « Qui jouer en priorité »">PNG détaillé</button><button type="button" data-act="restart"'+dis+'>Recommencer</button>':'')+'</div>'};
+  const settingsLine=()=>'<p class="pb-set"><b>'+S.size+' champions</b> · main : '+(mainC()?cname(mainC()):'aucun')+' · blind : '+(BMODES.find(m=>m[0]===S.bm)||[0,''])[1].toLowerCase()+
+    ' · '+(S.ex.length?S.ex.length+' exclu'+(S.ex.length>1?'s':'')+' ('+S.ex.map(cname).join(', ')+')':'aucun exclu')+
+    ' · hors méta : '+((S.off||[]).map(cname).join(', ')||'aucun')+' <button type="button" class="pb-link" data-act="config">Modifier</button></p>';
+  const acBox=(k,lab,ph)=>'<span class="adv-ac"><input placeholder="'+ph+'" aria-label="'+lab+'" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="pb-ac-'+k+'" autocomplete="off">'+
+    '<ul id="pb-ac-'+k+'" class="adv-ac-list" role="listbox" hidden></ul></span>';
+  const chip=(k,c,cls,pre)=>'<span class="chip '+cls+'">'+img(champId(c),20,1)+(pre||'')+cname(c)+'<button type="button" data-rm="'+esc(c)+'" data-k="'+k+'" aria-label="Retirer '+cname(c)+'">×</button></span>';
+  const chipRow=(k,lab,list,ph)=>'<div class="adv-row" data-k="'+k+'"><b>'+lab+'</b><span class="chips">'+(list.length?list.map(c=>chip(k,c,k==='off'?'lock':'ban')).join(''):'<small>aucun</small>')+'</span>'+acBox(k,lab,ph)+'</div>';
+  const configView=()=>{const C=S.cfg,det=C.main,m=mainC();
+    return '<div class="pb-step"><h3>Réglages du pool</h3>'+
+      '<div class="adv-banpick">'+
+      '<div class="adv-row adv-mode"><b>Taille du pool</b><span class="chips">'+[3,4,5,6].map(n=>'<button type="button" data-size="'+n+'" class="'+(n===S.size?'on':'')+'">'+n+' champions</button>').join('')+'</span><span></span></div>'+
+      '<div class="adv-row" data-k="main"><b>Main</b><span class="chips">'+(m?chip('main',m,'lock',det&&det.c===m?'★ ':''):'<small>aucun'+(det?' (détecté : '+cname(det.c)+')':'')+'</small>')+
+        (det&&m!==det.c?'<button type="button" class="pb-link" data-act="maindet">Reprendre '+cname(det.c)+'</button>':'')+'</span>'+acBox('main','Main','Choisir un autre main…')+'</div>'+
+      chipRow('ex','Champions exclus',S.ex,'Exclure un champion…')+
+      chipRow('off','Hors méta autorisés',S.off||[],'Autoriser un pick hors méta…')+
+      '<div class="adv-row adv-mode"><b>Blind pick</b><span class="chips">'+BMODES.map(([k,t])=>'<button type="button" data-bm="'+k+'" class="'+(k===S.bm?'on':'')+'" title="Blind jugé sur la chance d’être contré '+(k==='matchups'?'par les adversaires seulement (clash)':'par les adversaires et les anti-synergies alliées (soloQ)')+'">'+t+'</button>').join('')+'</span><span></span></div>'+
+      '<div class="adv-actions"><button type="button" class="adv-go" data-act="start">Commencer la construction</button></div></div>'+
+      '<p class="legend">Candidats : les '+C.meta.length+' champions méta du rôle (pick rate ≥ seuil des données de blindability), moins les exclus, plus les picks hors méta autorisés (par défaut, ceux que '+esc(name)+' a déjà joués). Un champion exclu reste un adversaire possible. '+
+      (det?'Main détecté (★) : <b>'+cname(det.c)+'</b> ('+det.n+' parties, '+num(100*det.share)+' % du poste, n°1 du score B).'
+        :'Aucun main détecté (il faut que le n°1 du score B fasse au moins '+num(100*C.main_rule[0])+' % des parties du poste et '+C.main_rule[1]+' parties'+(C.played.length?' ; n°1 actuel : '+cname(C.played[0].c)+', '+C.played[0].n+' parties, '+num(100*C.played[0].share)+' %':'')+').')+
+      ' Tu peux choisir un autre main, ou le retirer (×) pour partir d’un blind pick.</p></div>'};
+  const mainView=()=>{const c=mainC(),g=games(c),pc=S.cfg.p_counter[c],thr=S.cfg.blind_max_p,bl=pc!=null&&pc<thr,det=S.cfg.main&&S.cfg.main.c===c;
+    return '<div class="pb-step"><h3>Champion 1 sur '+S.size+' · Ton main : '+cname(c)+'</h3><div class="pb-main">'+img(champId(c),72,1)+
+      '<div><p><b>'+cname(c)+'</b>'+(det?' est ton champion n°1 en '+roleName(role):', le main que tu as choisi')+' : '+(g?g.n+' parties ('+num(100*g.n/Math.max(1,S.cfg.games))+' % du poste), '+num(100*g.w/g.n)+' % de victoires.':'jamais joué en '+roleName(role)+'.')+'</p>'+
+      '<p>Chance d’être contré en blind : '+pcTxt(pc)+' → '+(pc==null?'<b class="loss">pas blindable</b> (hors des données de blindability).':bl?'<b class="win">blindable</b> (sous '+num(100*thr)+' %) : il peut être pické en premier.':'<b class="loss">pas blindable</b> (seuil '+num(100*thr)+' %) : pické en premier, il s’expose au counter-pick.')+'</p>'+
+      '<p><b>Veux-tu le garder comme Blind Pick de ton pool ?</b> '+(bl?'C’est ce que recommande l’algorithme.':'L’algorithme le placerait plutôt en Comfort Pick, mais c’est ton choix.')+'</p>'+
+      '<div class="pb-act"><button type="button" class="'+(bl?'adv-go':'')+'" data-main="1">Oui, '+cname(c)+' est mon blind pick</button><button type="button" class="'+(bl?'':'adv-go')+'" data-main="0">Non, il sera mon comfort pick</button></div></div></div></div>'};
+  const pickView=()=>{const J=S.data,ph=nextPhase(),i=S.picks.length,blindC=(S.picks.find(x=>x.slot==='blind')||{}).c,thr=num(100*S.cfg.blind_max_p),av=phases();
+    const title='Champion '+(i+1)+' sur '+S.size+' · '+(ph==='blind'?'Choisis ton Blind Pick':ph==='comfort'?'Choisis ton Comfort Pick':'Choisis un Side Pick');
+    const why=ph==='blind'?(i?'Champions blindables (chance d’être contré &lt; '+thr+' %) qui complètent le mieux ton pool ; la couverture passe avant l’expérience.'
+        :'Champions blindables (chance d’être contré &lt; '+thr+' %) ; tes champions déjà joués sont favorisés (maîtrise ×'+num(S.cfg.comfort_mastery_x)+'), puis la couverture.')
+      :ph==='comfort'?'Tous les champions, mais ceux que tu as déjà joués d’abord'+(blindC?', en complément de ton blind '+cname(blindC):'')+'. Ta performance sur le champion pèse lourd : score du pool + '+num(S.cfg.comfort_perf_w,1)+' × score B (nombre de parties et winrate lissé, le même score que pour détecter le main).'
+      :'Champions qui comblent le mieux les trous du pool actuel ; le classement change à chaque champion ajouté. <b>L’ordre des side picks compte</b> : en cas de matchup presque équivalent (à '+num(PRIO_TOL,1)+' pt de Δ2 près), le side pick choisi en premier sera conseillé. Tu pourras changer cet ordre à la fin.';
+    let h='<div class="pb-step"><h3>'+title+'</h3>'+
+      (av.length>1?'<div class="bar pb-phase"><b>Type d’emplacement</b>'+av.map(k=>'<button type="button" data-ph="'+k+'" class="'+(k===ph?'on':'')+'">'+slotName(k)+'</button>').join('')+'<small>par exemple un side pick avant ton comfort pick</small></div>':'')+
+      '<p class="legend">'+why+'</p>'+
+      '<div class="adv-banpick pb-other"><div class="adv-row" data-k="other"><b>Autre champion</b><span class="chips"><small>n’importe quel champion du rôle, ceux que tu as joués en premier</small></span>'+acBox('other','Autre champion','Choisir un champion hors liste…')+'</div></div>';
+    if(!J||!J.candidates)return h+'<p class="legend">'+(S.busy?'Calcul des recommandations…':'')+'</p></div>';
+    if(J.weak&&J.weak.length)h+='<div class="pb-weak"><b>Adversaires encore mal couverts</b>'+J.weak.slice(0,8).map(w=>'<span title="'+esc(w.c)+' · '+num(w.pr,1)+' % de pick · couverture top-'+J.top_x+' '+num(w.cover,2,1)+' pts">'+img(champId(w.c),26,1)+'<small style="color:var(--red)">'+num(w.cover,1,1)+'</small></span>').join('')+'</div>';
+    const L=S.all?J.candidates:J.candidates.slice(0,12),best=J.candidates[0].score;
+    h+='<div class="scroll"><table class="pb-tab"><thead><tr><th>#</th><th class="l">Champion</th><th class="l">Expérience</th><th title="Δ2 moyen en lane, pondéré par le pick rate des adversaires">Couverture du champion</th><th>Chance d’être contré</th><th title="Score (σ) du pool final si tu prends ce champion et que les places restantes sont complétées au mieux">Score du pool</th><th class="l">Pool projeté</th><th></th></tr></thead><tbody>'+
+      L.map((o,k)=>'<tr'+(o.played?' class="pb-played"':'')+'><td>'+(k+1)+'</td><td class="l"><span class="cell">'+img(champId(o.c),32,1)+'<span>'+champLink(o.c,role,cname(o.c))+(o.offmeta?' <span class="pb-tag off">hors méta</span>':'')+'</span></span></td>'+
+        '<td class="l">'+exp(o)+'</td><td>'+pts(o.cover)+'</td><td>'+pcTxt(o.p_counter)+'</td>'+
+        '<td title="'+(o.perf_bonus?'Score du pool '+num(o.pool_score,2,1)+' σ + performance '+num(o.perf_bonus,2,1)+' (score B '+num(o.score_B,2)+')':'Écart au n°1 : '+num(o.score-best,2,1)+' σ')+'">'+sig(o.score)+(o.perf_bonus?'<br><small>dont perf. '+num(o.perf_bonus,2,1)+'</small>':'')+'</td>'+
+        '<td class="l"><span class="pb-proj">'+S.picks.map(x=>img(champId(x.c),20,1)).join('')+'<i>+</i>'+img(champId(o.c),24,1)+(o.proj.length?'<i>+</i>'+o.proj.map(c=>img(champId(c),20,1)).join(''):'')+'</span></td>'+
+        '<td><button type="button" class="pb-choose" data-pick="'+esc(o.c)+'">Choisir</button></td></tr>').join('')+'</tbody></table></div>'+
+      (J.candidates.length>12?'<p><button type="button" class="pb-link" data-act="all">'+(S.all?'Afficher les 12 premiers':'Afficher les '+J.candidates.length+' candidats')+'</button></p>':'')+
+      '<p class="legend">Classement : score du pool final (en écarts-types par rapport à des pools aléatoires de '+S.size+' champions) si tu choisis ce champion, les places restantes étant complétées au mieux (« Pool projeté », simple indication). Termes et poids du champion pool conseillé : matchups en lane ×'+num(J.phase_weights.lane,1)+', matchups hors lane ×'+num(J.phase_weights.out,1)+', synergies ×'+num(J.phase_weights.syn,1)+', maîtrise ×'+num(J.phase_weights.mastery,1)+' ; couverture = moyenne des '+J.top_x+' meilleures réponses du pool à chaque adversaire. '+
+        '« Couverture du champion » : son Δ2 moyen en lane, seul (pts de winrate, pondéré par pick rate). Lignes surlignées : champions déjà joués (au moins 3 parties).</p></div>';
+    return h};
+  // ordre final du pool : le main, puis le blind / comfort qui n'est pas le main, puis les side picks dans leur ordre
+  const ordered=()=>{const m=mainC(),P=S.picks,mp=P.find(x=>x.c===m&&x.slot!=='fill');
+    return [...(mp?[mp]:[]),...['blind','comfort'].map(k=>P.find(x=>x.slot===k)).filter(x=>x&&x!==mp),...P.filter(x=>x.slot==='fill')]};
+  // échange un side pick avec son voisin (d = -1 / +1) ; les autres emplacements gardent leur place dans S.picks
+  const moveSide=(c,d)=>{const F=S.picks.filter(x=>x.slot==='fill'),i=F.findIndex(x=>x.c===c),j=i+d;if(i<0||j<0||j>=F.length)return;
+    [F[i],F[j]]=[F[j],F[i]];let k=0;S.picks=S.picks.map(x=>x.slot==='fill'?F[k++]:x)};
+  // réponses de chaque champion (lane), avec la même règle que « Qui jouer en priorité » (Δ2 à moins de PRIO_TOL du
+  // max -> ordre du pool) : share = part des adversaires (en nombre) où il est la 1re réponse ; games1 / games2 = part
+  // de tes parties face à ces adversaires (pick rate / 2 : le pick rate compte les deux équipes) ; vs = adversaires (1re)
+  const contribs=(RD,order)=>{const res={};let n=0;order.forEach(c=>res[c]={share:0,games1:0,games2:0,vs:[]});
+    RD.opps.map((o,j)=>({o,j,pr:RD.pr[j]})).sort((a,b)=>b.pr-a.pr).forEach(({o,j,pr})=>{
+      const pts=order.filter(c=>RD.d2[c]&&RD.d2[c][j]!=null).map(c=>({c,v:RD.d2[c][j]}));if(!pts.length)return;
+      const rk=prioOrder(pts,order);n++;res[rk[0].c].share++;res[rk[0].c].games1+=pr/2;res[rk[0].c].vs.push(o);
+      if(rk[1])res[rk[1].c].games2+=pr/2});
+    order.forEach(c=>res[c].share/=n||1);
+    return res};
+  // fonction de chaque champion dans le pool (récapitulatif)
+  const roleTxt=(x,o)=>x.slot==='blind'?'Pické en premier : '+(o.p_counter==null?'pas de données de blind':num(100*o.p_counter)+' % de chance d’être contré'+(o.blind?'':' (au-dessus du seuil, gardé par choix)'))+'.'
+    :x.slot==='comfort'?(games(x.c)?'Ton champion de confiance : '+gTxt(x.c)+' de victoires.':'Champion de confiance à apprendre.')
+    :'Side pick pour la couverture : réponse prioritaire face à '+(o.vs.slice(0,3).map(c=>esc(c)).join(', ')||'aucun adversaire')+'.';
+  const doneView=()=>{const J=S.data,Sm=J&&J.summary;
+    if(!Sm)return '<div class="pb-step"><h3>Récapitulatif</h3><p class="legend">'+(S.busy?'Calcul du récapitulatif…':'')+'</p></div>';
+    const RD=Sm.role,X=J.top_x,O=ordered(),champs=O.map(x=>x.c),slotOf={};O.forEach(x=>slotOf[x.c]=x);
+    const pool={champs,blind:(O.find(x=>x.slot==='blind')||{}).c},m=mainC(),sides=O.filter(x=>x.slot==='fill');
+    const tag=c=>{const k=slotOf[c].slot;return [(c===m?'<span class="cp-tag">★ Main</span>':'')+'<span class="cp-tag '+(k==='blind'?'blind':k==='comfort'?'':'fill')+'">'+slotName(k)+'</span>',k==='blind'?'blindp':k==='comfort'?'main':'']};
+    const C={},B=contribs(RD,champs);Sm.contrib.forEach(o=>C[o.c]={...o,...B[o.c]});
+    const weak=Sm.weak||[],bans=(Sm.bans&&Sm.bans.list)||[];
+    const ATN={lane:'Matchup lane',out:'Matchups hors lane',syn:'Synergie globale',mastery:'Maîtrise'};
+    return '<div class="pb-step"><h3>Ton champion pool en '+roleName(role)+'</h3>'+
+      poolCards(pool,{role,RD,must:{},byC,tag})+
+      (sides.length>1?'<div class="pb-order"><b>Ordre des side picks</b>'+sides.map((x,i)=>'<span class="pb-ord">'+
+        '<button type="button" data-mv="-1" data-c="'+esc(x.c)+'"'+(i?'':' disabled')+' aria-label="Avancer '+cname(x.c)+'">←</button>'+
+        '<i>'+(i+1)+'</i>'+img(champId(x.c),24,1)+cname(x.c)+
+        '<button type="button" data-mv="1" data-c="'+esc(x.c)+'"'+(i<sides.length-1?'':' disabled')+' aria-label="Reculer '+cname(x.c)+'">→</button></span>').join('')+
+        '<small>L’ordre compte : quand deux réponses sont presque équivalentes (Δ2 à moins de '+num(PRIO_TOL,1)+' pt du meilleur), le champion placé avant est conseillé (main, puis blind / comfort, puis side picks dans cet ordre).</small></div>':'')+
+      '<div class="adv-terms">'+Object.keys(ATN).map(t=>'<span title="poids '+num(J.weights[t],1)+'"><small>'+ATN[t]+'</small>'+sig(Sm.z[t])+'</span>').join('')+'<span><small>Total</small>'+sig(Sm.z.total)+'</span>'+
+        '<span><small>Couverture lane (top-'+X+')</small>'+pts(Sm.raw.lane)+'</span><span><small>Hors lane (top-'+X+')</small>'+pts(Sm.raw.out)+'</span></div>'+
+      (Sm.valid?'':'<p class="adv-det"><b>Attention :</b> aucun champion du pool n’est blindable (chance d’être contré &lt; '+num(100*J.blind_max_p)+' %).</p>')+
+      '<h3 class="adv-sub">Rôle et contribution de chaque champion <small>réponse prioritaire = champion du pool au meilleur Δ2 contre cet adversaire de lane (à '+num(PRIO_TOL,1)+' pt près : le premier dans l’ordre du pool)</small></h3>'+
+      '<div class="scroll"><table class="pb-tab"><thead><tr><th class="l">Champion</th><th class="l">Fonction</th><th title="1re réponse du pool (Δ2 à moins de '+num(PRIO_TOL,1)+' pt du meilleur : ordre du pool). % des games = part de tes parties face aux adversaires concernés (pick rate / 2) ; % des matchups = part des adversaires en nombre">1re réponse</th><th title="2e réponse du pool, même règle : part de tes parties face aux adversaires où ce champion est le 2e choix (pick rate / 2)">2e réponse</th><th class="l">Surtout contre</th><th title="Baisse de la couverture top-'+X+' si on retire ce champion du pool">Perte si retiré (lane)</th><th>Perte si retiré (hors lane)</th><th>Couverture propre</th></tr></thead><tbody>'+
+        champs.map(c=>{const o=C[c];return '<tr><td class="l"><span class="cell">'+img(champId(c),32,1)+'<span><b>'+cname(c)+'</b><br><small>'+slotName(slotOf[c].slot)+'</small></span></span></td><td class="l pb-why">'+roleTxt(slotOf[c],o)+'</td>'+
+          '<td><b>'+num(o.games1,1)+' %</b><small> des games</small><br><small>'+num(100*o.share)+' % des matchups</small></td><td><b>'+num(o.games2,1)+' %</b><small> des games</small></td><td class="l">'+o.vs.slice(0,6).map(x=>img(champId(x),22,1)).join('')+'</td><td>'+pts(o.loss_lane)+'</td><td>'+pts(o.loss_out)+'</td><td>'+pts(o.cover)+'</td></tr>'}).join('')+'</tbody></table></div>'+
+      '<p class="legend">% des games = part de tes parties où ton adversaire de lane est un champion contre lequel celui-ci est la 1re (ou la 2e) réponse, avec la règle des '+num(PRIO_TOL,1)+' pt de Δ2 : somme des pick rates de ces adversaires divisés par 2 (le pick rate compte les deux équipes). Total du rôle : '+num(RD.pr.reduce((a,b)=>a+b,0)/2,1)+' % (les champions sous '+num(.5,1)+' % de pick rate ne sont pas dans les données).</p>'+
+      '<h3 class="adv-sub">Faiblesses restantes <small>adversaires de lane mal couverts (couverture top-'+X+' &lt; 0), par menace = pick rate × couverture</small></h3>'+
+      (weak.length?'<div class="pb-weak big">'+weak.map(w=>'<span title="Meilleures réponses : '+w.best.map(([c,d])=>esc(c)+' '+num(d,1,1)).join(' · ')+'">'+img(champId(w.c),34,1)+'<b>'+esc(w.c)+'</b><small>'+num(w.pr,1)+' % pick · <span style="color:var(--red)">'+num(w.cover,1,1)+' pts</span></small></span>').join('')+'</div>':'<p class="legend">Aucun adversaire de lane mal couvert : chaque matchup a au moins '+X+' réponses correctes en moyenne.</p>')+
+      (bans.length?'<h3 class="adv-sub">Bans conseillés <small>d’abord les counters du blind pick, puis les counters globaux du pool</small></h3><div class="pb-weak big">'+bans.map(b=>'<span>'+img(champId(b.c),34,1)+'<b>'+esc(b.c)+'</b><small>'+(b.reason==='global'?'counter du pool':b.reason==='both'?'counter du blind + du pool':'counter du blind')+' · '+num(b.pr,1)+' %</small></span>').join('')+'</div>':'')+
+      '<h3 class="adv-sub">Matchups du pool <small>Δ2 face aux adversaires de lane, triés par couverture</small></h3><div class="cbody adv-graph"><div class="scroll">'+poolGraph(pool,RD,false,{X,RD,must:{}})+'</div></div>'+
+      '<h3 class="adv-sub">Qui jouer en priorité <small>pour chaque champion adverse en '+roleName(role)+', trié par pick rate · à '+num(PRIO_TOL,1)+' pt près, l’ordre du pool départage</small></h3><div class="cbody adv-graph"><div class="scroll pb-guide">'+poolPickGuide(pool,RD,role,champs)+'</div></div></div>'};
+  // ---------- image PNG du pool (canvas ; images Data Dragon chargées en CORS) ----------
+  const loadImg=src=>new Promise(res=>{const im=new Image();im.crossOrigin='anonymous';im.onload=()=>res(im);im.onerror=()=>res(null);im.src=src});
+  // graphe « Qui jouer en priorité » en image : couleurs du thème sombre, styles calculés et icônes intégrés au SVG
+  const DARK={'--bg':'#0e1621','--panel':'#152131','--ink':'#e8e4d8','--mute':'#8d9bb0','--line':'#26364b','--gold':'#d2ad5f','--blue':'#5b9bf0','--red':'#ef6b61','--win':'#4cc58a','--hl':'#2a2f2a'};
+  const svgImage=async svgHtml=>{
+    const box=document.createElement('div');box.style.cssText='position:fixed;left:-99999px;top:0;'+Object.entries(DARK).map(([k,v])=>k+':'+v).join(';');
+    box.innerHTML=svgHtml;document.body.appendChild(box);
+    try{
+      const svg=box.querySelector('svg'),P=['fill','fill-opacity','stroke','stroke-width','stroke-dasharray','stroke-opacity','opacity','font-size','font-weight','font-family','font-style'];
+      svg.querySelectorAll('*').forEach(el=>{if(el.tagName==='title')return;const cs=getComputedStyle(el);el.setAttribute('style',P.map(k=>k+':'+cs.getPropertyValue(k)).join(';'))});
+      const cache={};
+      await Promise.all([...svg.querySelectorAll('image')].map(async im=>{const u=im.getAttribute('href');
+        cache[u]??=loadImg(u).then(i=>{if(!i)return null;const c=document.createElement('canvas');c.width=i.width;c.height=i.height;c.getContext('2d').drawImage(i,0,0);return c.toDataURL('image/png')});
+        const d=await cache[u];if(d)im.setAttribute('href',d);else im.remove()}));
+      svg.querySelectorAll('a').forEach(a=>a.removeAttribute('href'));
+      svg.setAttribute('xmlns','http://www.w3.org/2000/svg');
+      const im=await loadImg('data:image/svg+xml;charset=utf-8,'+encodeURIComponent(new XMLSerializer().serializeToString(svg)));
+      return im&&{im,w:+svg.getAttribute('width'),h:+svg.getAttribute('height')};
+    }finally{box.remove()}
+  };
+  // detailed : ajoute sous l'image le graphe « Qui jouer en priorité »
+  const renderPng=async detailed=>{
+    const J=S.data,Sm=J.summary,picks=ordered(),order=picks.map(x=>x.c),B=contribs(Sm.role,order),C={};Sm.contrib.forEach(o=>C[o.c]={...o,...B[o.c]});
+    const weak=(Sm.weak||[]).slice(0,6),bans=((Sm.bans&&Sm.bans.list)||[]).slice(0,5);
+    const W=1600,H=1000,M=60,G=24,n=picks.length,cw=(W-2*M-(n-1)*G)/n,artH=420,cy=200,ch=H-cy-190;
+    const icon=c=>'https://ddragon.leagueoflegends.com/cdn/'+VER+'/img/champion/'+encodeURIComponent(champId(c))+'.png';
+    const [arts,icW,icB]=await Promise.all([
+      Promise.all(picks.map(x=>loadImg('https://ddragon.leagueoflegends.com/cdn/img/champion/loading/'+encodeURIComponent(champId(x.c))+'_0.jpg'))),
+      Promise.all(weak.map(w=>loadImg(icon(w.c)))),Promise.all(bans.map(b=>loadImg(icon(b.c))))]);
+    const guide=detailed?await svgImage(poolPickGuide({champs:order},Sm.role,role,order)):null;
+    if(detailed&&!guide)throw new Error('graphe « Qui jouer en priorité » indisponible');
+    const gs=guide?Math.min(1.45,(W-2*M-40)/guide.w):0,HT=guide?Math.round(H+120+guide.h*gs+40):H;
+    const cv=document.createElement('canvas');cv.width=W;cv.height=HT;const x=cv.getContext('2d');
+    const GOLD='#d2ad5f',INK='#e8e4d8',MUTE='#8d9bb0',LINE='#26364b',PANEL='#152131',BLUE='#5b9bf0',RED='#ef6b61',WIN='#4cc58a';
+    const SANS=' Inter, system-ui, sans-serif',SERIF=' Georgia, serif';
+    const rr=(X,Y,w,h,r)=>{x.beginPath();x.moveTo(X+r,Y);x.arcTo(X+w,Y,X+w,Y+h,r);x.arcTo(X+w,Y+h,X,Y+h,r);x.arcTo(X,Y+h,X,Y,r);x.arcTo(X,Y,X+w,Y,r);x.closePath()};
+    const txt=(t,X,Y,font,col,al)=>{x.font=font;x.fillStyle=col;x.textAlign=al||'left';x.fillText(t,X,Y)};
+    const fit=(t,w,font)=>{x.font=font;if(x.measureText(t).width<=w)return t;while(t.length>1&&x.measureText(t+'…').width>w)t=t.slice(0,-1);return t+'…'};
+    // fond
+    const bg=x.createLinearGradient(0,0,W,HT);bg.addColorStop(0,'#0b121c');bg.addColorStop(1,'#16263a');x.fillStyle=bg;x.fillRect(0,0,W,HT);
+    const glow=x.createRadialGradient(W*.85,0,0,W*.85,0,700);glow.addColorStop(0,'rgba(210,173,95,.18)');glow.addColorStop(1,'rgba(210,173,95,0)');x.fillStyle=glow;x.fillRect(0,0,W,H);
+    // en-tête
+    txt('CHAMPION POOL · '+roleName(role).toUpperCase(),M,78,'700 22px'+SANS,GOLD);
+    txt(name,M,140,'800 58px'+SERIF,INK);
+    txt(S.size+' champions · '+(S.cfg.games?S.cfg.games+' parties analysées':'aucune partie au poste')+' · '+new Date().toLocaleDateString('fr-FR'),W-M,78,'500 20px'+SANS,MUTE,'right');
+    txt('Archives de la Faille',W-M,140,'700 30px'+SERIF,GOLD,'right');
+    x.fillStyle=GOLD;x.fillRect(M,162,120,4);
+    // cartes : illustration, étiquette, nom, expérience, blind, couverture
+    picks.forEach((p_,i)=>{const X=M+i*(cw+G),o=C[p_.c],col=p_.slot==='blind'?BLUE:p_.slot==='comfort'?GOLD:MUTE,im=arts[i];
+      x.save();rr(X,cy,cw,ch,18);x.fillStyle=PANEL;x.fill();x.clip();
+      if(im){const s=Math.max(cw/im.width,artH/im.height),sw=cw/s,sh=artH/s;x.drawImage(im,(im.width-sw)/2,Math.min(im.height*.06,im.height-sh),sw,sh,X,cy,cw,artH)}
+      const fade=x.createLinearGradient(0,cy+artH-200,0,cy+artH);fade.addColorStop(0,'rgba(21,33,49,0)');fade.addColorStop(1,PANEL);x.fillStyle=fade;x.fillRect(X,cy+artH-200,cw,201);
+      x.restore();
+      x.lineWidth=3;x.strokeStyle=col;rr(X,cy,cw,ch,18);x.stroke();
+      const lab=slotName(p_.slot).toUpperCase();x.font='800 15px'+SANS;const tw=x.measureText(lab).width+26;
+      rr(X+14,cy+14,tw,30,15);x.fillStyle=col;x.fill();txt(lab,X+14+tw/2,cy+35,'800 15px'+SANS,p_.slot==='fill'?'#0b121c':'#fff','center');
+      if(p_.c===mainC()){const ml='★ MAIN',mw=x.measureText(ml).width+26;rr(X+14,cy+50,mw,30,15);x.fillStyle='rgba(11,18,28,.85)';x.fill();x.strokeStyle=GOLD;x.lineWidth=2;x.stroke();txt(ml,X+14+mw/2,cy+71,'800 15px'+SANS,GOLD,'center')}
+      const ty=cy+artH-12;txt(fit(NAMES[champId(p_.c)]||p_.c,cw-32,'800 30px'+SERIF),X+16,ty,'800 30px'+SERIF,INK);
+      const g=games(p_.c),wr=g?100*g.w/g.n:null,rows=[
+        ['Expérience',g?g.n+' parties · '+num(wr)+' %':'à apprendre',g?(wr>=50?WIN:INK):MUTE],
+        ['Contré en blind',o.p_counter==null?'–':num(100*o.p_counter)+' %',o.p_counter==null?MUTE:o.p_counter<.3?WIN:o.p_counter<.5?GOLD:RED],
+        ['Réponse (% des games)','1re '+num(o.games1,1)+' % · 2e '+num(o.games2,1)+' %',INK]];
+      rows.forEach(([k,v,c],j)=>{const yy=ty+36+j*44;txt(k,X+16,yy,'600 14px'+SANS,MUTE);txt(fit(v,cw-32,'700 19px'+SANS),X+16,yy+21,'700 19px'+SANS,c)});
+    });
+    // pied : score, couverture, faiblesses, bans
+    const fy=H-158;x.fillStyle='rgba(21,33,49,.9)';rr(M,fy,W-2*M,112,16);x.fill();x.strokeStyle=LINE;x.lineWidth=1.5;x.stroke();
+    const stat=(k,v,c,X)=>{txt(k,X,fy+38,'600 15px'+SANS,MUTE);txt(v,X,fy+80,'800 32px'+SANS,c)};
+    stat('Score du pool',num(Sm.z.total,2,1)+' σ',Sm.z.total>=0?WIN:RED,M+28);
+    stat('Couverture lane',num(Sm.raw.lane,2,1)+' pts',Sm.raw.lane>=0?WIN:RED,M+250);
+    const icons=(lab,L,ims,X,sub)=>{txt(lab,X,fy+34,'600 15px'+SANS,MUTE);
+      if(!L.length){txt('aucune',X,fy+80,'700 22px'+SANS,WIN);return}
+      L.forEach((o,j)=>{const ix=X+j*62,iy=fy+48;x.save();rr(ix,iy,50,50,10);x.clip();if(ims[j])x.drawImage(ims[j],ix,iy,50,50);else{x.fillStyle=LINE;x.fillRect(ix,iy,50,50)}x.restore();
+        if(sub){const s=sub(o);x.font='800 12px'+SANS;const w=x.measureText(s).width+8;rr(ix+50-w,iy+36,w,16,5);x.fillStyle='rgba(11,18,28,.9)';x.fill();txt(s,ix+50-w/2,iy+48,'800 12px'+SANS,RED,'center')}})};
+    icons('Faiblesses restantes',weak,icW,M+520,w=>num(w.cover,1,1));
+    icons('Bans conseillés',bans,icB,M+520+Math.max(2,weak.length)*62+40,null);
+    txt('Blind : '+(BMODES.find(m=>m[0]===S.bm)||[0,''])[1].toLowerCase()+' · couverture = moyenne des '+J.top_x+' meilleures réponses du pool (Δ2, pts de winrate)',W-M,H-16,'500 14px'+SANS,MUTE,'right');
+    if(guide){const gy=H+30,gw=guide.w*gs,gh=guide.h*gs;
+      txt('QUI JOUER EN PRIORITÉ',M,gy+30,'700 22px'+SANS,GOLD);
+      txt('Pour chaque adversaire en '+roleName(role)+' (trié par pick rate) : la réponse du pool à jouer · à '+num(PRIO_TOL,1)+' pt de Δ2 près, l’ordre du pool départage',M,gy+60,'500 17px'+SANS,MUTE);
+      x.fillStyle=PANEL;rr(M,gy+80,W-2*M,gh+20,16);x.fill();x.strokeStyle=LINE;x.lineWidth=1.5;x.stroke();
+      x.drawImage(guide.im,M+(W-2*M-gw)/2,gy+90,gw,gh)}
+    return cv;
+  };
+  const exportPng=async detailed=>{
+    try{
+      const cv=await renderPng(detailed);
+      const blob=await new Promise((res,rej)=>cv.toBlob(b=>b?res(b):rej(new Error('image vide')),'image/png'));
+      const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='champion-pool-'+nz(name)+'-'+role.toLowerCase()+(detailed?'-detaille':'')+'.png';
+      document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+    }catch(e){S.err='Export PNG impossible : '+(e.message||e);draw()}
+  };
+  const draw=()=>{
+    if(!host.isConnected)return;
+    let body;
+    if(!S.cfg)body='<p class="legend">'+(S.err?'':'Chargement…')+'</p>';
+    else body=S.step==='config'?configView():S.step==='main'?mainView():S.step==='pick'?pickView():doneView();
+    host.innerHTML='<section class="pool pb"><h2>Construire mon champion pool en '+roleName(role)+' <small>étape par étape, à partir de l’historique de '+esc(name)+(S.cfg?' ('+S.cfg.games+' parties)':'')+'</small></h2>'+
+      (S.cfg&&S.step!=='config'?settingsLine()+stepper()+navBar():'')+
+      (S.err?'<p class="adv-err">'+esc(S.err)+'</p>':'')+body+'</section>';
+    host.classList.toggle('pb-busy',S.busy);
+    const on=(sel,fn)=>host.querySelectorAll(sel).forEach(b=>b.onclick=()=>{if(!S.busy)fn(b)});
+    on('[data-size]',b=>{S.size=+b.dataset.size;draw()});
+    on('[data-bm]',b=>{S.bm=b.dataset.bm;draw()});
+    on('[data-rm]',b=>{const c=b.dataset.rm,k=b.dataset.k;if(k==='ex')S.ex=S.ex.filter(x=>x!==c);else if(k==='main')S.main=null;else S.off=S.off.filter(x=>x!==c);draw()});
+    on('[data-main]',b=>{S.picks=[{c:mainC(),slot:b.dataset.main==='1'?'blind':'comfort'}];S.phase=null;go('pick')});
+    on('[data-ph]',b=>{if(b.dataset.ph!==nextPhase()){S.phase=b.dataset.ph;go('pick')}});
+    on('[data-pick]',b=>choose(b.dataset.pick));
+    on('[data-mv]',b=>{moveSide(b.dataset.c,+b.dataset.mv);draw()});
+    on('[data-act]',b=>{const a=b.dataset.act;
+      if(a==='start')start();else if(a==='config'){S.picks=[];S.step='config';draw()}else if(a==='all'){S.all=!S.all;draw()}
+      else if(a==='back')back();else if(a==='restart'){S.picks=[];S.step='config';draw()}else if(a==='maindet'){S.main=undefined;draw()}
+      else if(a==='png'||a==='pngd'){const t=b.textContent;b.disabled=true;b.textContent='Création de l’image…';exportPng(a==='pngd').finally(()=>{b.disabled=false;b.textContent=t})}});
+    // listes de choix (complétion) : champions joués en premier, avec leurs parties
+    if(!S.cfg)return;
+    const gRank=c=>(games(c)||{n:0}).n;
+    const src={
+      ex:()=>[...S.cfg.meta,...S.off].filter(c=>!S.ex.includes(c)&&c!==mainC()).map(c=>({c,note:gTxt(c)})),
+      off:()=>S.cfg.offmeta_all.filter(c=>!S.off.includes(c)).map(c=>({c,note:gTxt(c)||'hors méta',rank:gRank(c)})),
+      main:()=>allChamps().filter(c=>c!==mainC()).map(c=>({c,note:gTxt(c)||(metaSet().has(c)?'':'hors méta'),rank:gRank(c)})),
+      other:()=>{const picked=new Set(S.picks.map(x=>x.c)),pc=S.cfg.p_counter,ph=nextPhase();
+        return allChamps().filter(c=>!picked.has(c)).map(c=>({c,rank:gRank(c),note:[gTxt(c),metaSet().has(c)?'':'hors méta',ph==='blind'?(pc[c]==null?'pas blindable':'contré '+num(100*pc[c])+' %'):''].filter(Boolean).join(' · ')}))}};
+    const add={ex:c=>{S.ex=[...S.ex,c]},off:c=>{S.off=[...S.off,c];S.ex=S.ex.filter(x=>x!==c)},main:c=>{S.main=c;S.ex=S.ex.filter(x=>x!==c)}};
+    host.querySelectorAll('.adv-row[data-k]').forEach(row=>{const k=row.dataset.k;if(!src[k])return;
+      champAc(row,src[k],(c,keep)=>{if(k==='other'){choose(c);return}add[k](c);S.keep=k==='main'?null:{k,...keep};draw()},S.keep&&S.keep.k===k?S.keep:null)});
+    S.keep=null;
+  };
+  load();
 }
 
 // ---------- blindabilité du pool (percentiles/data/blindability_data.json, notebook blindability_roles) ----------
@@ -837,6 +1189,55 @@ function blindSvg(R,rk,rlabel,mode,rank,opt){
   }
   return {svg:svg+'</svg>',L,mine};
 }
+// chance d'une anti-synergie alliée seule : 1 − Π(1 − p_pool) sur les rôles alliés (detail.synergies),
+// sinon déduite de p_counter_matchups_synergies = 1 − (1 − matchups)(1 − synergies)
+function pSyn(v){
+  const S=v.detail&&v.detail.synergies;
+  if(S)return 1-Object.values(S).reduce((a,o)=>a*(1-(o.p_pool||0)),1);
+  const m=v.p_counter_matchups??0,c=v.p_counter_matchups_synergies??m;
+  return m<1?Math.max(0,1-(1-c)/(1-m)):0;
+}
+// SVG du nuage 2 axes : x = chance d'un counter (matchups), y = chance d'une anti-synergie alliée.
+function blindScatterSvg(R,rk,rlabel,rank,opt){
+  const col=BCOL[rk],single=!!opt.single,f=v=>v.toFixed(1);
+  const L=Object.entries(R).map(([n,v])=>({n,id:champId(n),x:100*(v.p_counter_matchups??0),y:100*pSyn(v),c:100*(v.p_counter_matchups_synergies??0)}));
+  const mine=L.filter(o=>rank[o.id]).sort((a,b)=>rank[a.id]-rank[b.id]);
+  const W=960,H=540,left=64,right=W-20,top=16,bot=H-50;
+  const nice=m=>{const s=m<=10?2:m<=25?5:m<=60?10:20;return {max:Math.min(100,Math.max(s,Math.ceil(m*1.06/s)*s)),step:s}};
+  const X=nice(Math.max(...L.map(o=>o.x),1)),Y=nice(Math.max(...L.map(o=>o.y),1));
+  const px=v=>left+v/X.max*(right-left),py=v=>bot-v/Y.max*(bot-top);
+  const d=Math.max(18,Math.min(30,560/Math.sqrt(L.length)));
+  const icon=(o,s,cls,badge)=>{const x=px(o.x),y=py(o.y),ring=Math.max(1.5,s*.07),inn=s-2*ring,im=inn/.88;
+    const g='<g class="'+cls+'"><title>'+esc(NAMES[o.id]||o.n)+' — matchups '+num(o.x)+' % · synergies '+num(o.y)+' % · combiné '+num(o.c)+' %</title>'+
+      '<circle cx="'+f(x)+'" cy="'+f(y)+'" r="'+f(s/2)+'" fill="'+col+'"/>'+
+      '<circle cx="'+f(x)+'" cy="'+f(y)+'" r="'+f(inn/2)+'" fill="var(--line)"/>'+
+      '<image href="https://ddragon.leagueoflegends.com/cdn/'+VER+'/img/champion/'+encodeURIComponent(o.id)+'.png" x="'+f(x-im/2)+'" y="'+f(y-im/2)+'" width="'+f(im)+'" height="'+f(im)+'" clip-path="url(#bclip2)"/>'+
+      (badge?'<circle cx="'+f(x+s*.36)+'" cy="'+f(y+s*.36)+'" r="9" fill="var(--gold)"/><text x="'+f(x+s*.36)+'" y="'+f(y+s*.36+4)+'" text-anchor="middle" class="bb">'+badge+'</text>':'')+'</g>';
+    return opt.href?'<a href="'+opt.href(o.n)+'">'+g+'</a>':g};
+  let svg='<svg viewBox="0 0 '+W+' '+H+'" class="blind-svg" role="img" aria-label="Chance d’être contré par les matchups et par les synergies alliées en '+rlabel+'"><defs>'+
+    '<clipPath id="bclip2" clipPathUnits="objectBoundingBox"><circle cx=".5" cy=".5" r=".44"/></clipPath>'+
+    '<clipPath id="bplot"><rect x="'+left+'" y="'+top+'" width="'+(right-left)+'" height="'+(bot-top)+'"/></clipPath></defs>';
+  for(let t=0;t<=X.max+1e-9;t+=X.step)svg+='<line x1="'+f(px(t))+'" x2="'+f(px(t))+'" y1="'+top+'" y2="'+bot+'" class="bg"/><text x="'+f(px(t))+'" y="'+(bot+20)+'" text-anchor="middle" class="bt">'+t+' %</text>';
+  for(let t=0;t<=Y.max+1e-9;t+=Y.step)svg+='<line x1="'+left+'" x2="'+right+'" y1="'+f(py(t))+'" y2="'+f(py(t))+'" class="bg"/><text x="'+(left-8)+'" y="'+f(py(t)+4)+'" text-anchor="end" class="bt">'+t+' %</text>';
+  svg+='<text x="'+f((left+right)/2)+'" y="'+(H-6)+'" text-anchor="middle" class="bl">Chance d’un counter — matchups (adversaires) →</text>'+
+    '<text transform="translate(14 '+f((top+bot)/2)+') rotate(-90)" text-anchor="middle" class="bl">Chance d’une anti-synergie — alliés →</text>';
+  // diagonale y = x : au-dessus, plus exposé aux anti-synergies qu'aux counters ; en dessous, l'inverse
+  const dm=Math.min(X.max,Y.max);
+  svg+='<line x1="'+f(px(0))+'" y1="'+f(py(0))+'" x2="'+f(px(100))+'" y2="'+f(py(100))+'" class="bdiag" clip-path="url(#bplot)"/>'+
+    '<text transform="translate('+f(px(dm*.9))+' '+f(py(dm*.9))+') rotate('+f(Math.atan2(py(dm)-py(0),px(dm)-px(0))*180/Math.PI)+')" text-anchor="end" class="bl bdiag-t"><tspan dy="-8">↑ dépend plus des synergies</tspan><tspan x="0" dy="24">↓ dépend plus des matchups</tspan></text>';
+  // moyennes du rôle
+  const ax=L.reduce((a,o)=>a+o.x,0)/L.length,ay=L.reduce((a,o)=>a+o.y,0)/L.length;
+  svg+='<line x1="'+f(px(ax))+'" x2="'+f(px(ax))+'" y1="'+top+'" y2="'+bot+'" class="bavg"/><line x1="'+left+'" x2="'+right+'" y1="'+f(py(ay))+'" y2="'+f(py(ay))+'" class="bavg"/>'+
+    '<text x="'+f(px(ax)+6)+'" y="'+(top+12)+'" class="bl">moy. rôle '+num(ax)+' %</text><text x="'+(right-4)+'" y="'+f(py(ay)-6)+'" text-anchor="end" class="bl">moy. rôle '+num(ay)+' %</text>';
+  L.forEach(o=>{if(!rank[o.id])svg+=icon(o,d,'bo')});
+  mine.slice().reverse().forEach(o=>{svg+=icon(o,single?d*1.6:d*1.35,'bi',single?0:rank[o.id])});
+  if(single&&mine.length){const o=mine[0],x=px(o.x),y=py(o.y),toL=x>(left+right)/2,tx=x+(toL?-1:1)*(d*.8+8);
+    svg+='<text x="'+f(tx)+'" y="'+f(y-2)+'" text-anchor="'+(toL?'end':'start')+'" class="bn">'+esc(NAMES[o.id]||o.n)+'</text>'+
+      '<text x="'+f(tx)+'" y="'+f(y+15)+'" text-anchor="'+(toL?'end':'start')+'" class="bl">'+num(o.x)+' % · '+num(o.y)+' %</text>'}
+  return svg+'</svg>';
+}
+const SCATTER_LEG=thr=>'Les deux composantes de la blindability séparées : en abscisse la chance qu’au moins un adversaire (toutes lanes) ait un counter dans son pool, en ordonnée la chance qu’au moins un allié ait un champion en anti-synergie ('+num(thr,0,1).replace('-','−')+' pts ou pire). '+
+  'En bas à gauche, les champions les plus faciles à blind pick. Traits fins : moyennes du rôle. Diagonale dorée : autant de risque côté matchups que côté synergies ; au-dessus, le champion dépend plus de ses alliés, en dessous plus de ses adversaires.';
 // graphe de blindabilité de la fiche champion : le champion mis en avant parmi tous les champions méta du rôle
 let CB_MODE='matchups_synergies';   // gardé quand la fiche se redessine
 function champBlindChart(host,champ,role,href){
@@ -852,7 +1253,9 @@ function champBlindChart(host,champ,role,href){
         '<div class="cbody">'+svg+'</div>'+
         '<p class="legend">Probabilité qu’au moins un adversaire'+(CB_MODE==='matchups'?'':' (ou un allié)')+' ait dans son pool un champion qui fait perdre au moins '+Math.abs(thr)+' pts de winrate (sous la moyenne du champion). Plus c’est bas, plus le champion se blind pick facilement. '+
         (mine.length?'En couleur : '+esc(NAMES[id]||champ)+' ; les autres champions du rôle sont en transparence (clic : leur fiche). ':'<b>'+esc(NAMES[id]||champ)+' est hors données</b> (pick rate &lt; '+num(P.min_playrate??.5,1)+' % en '+lname(role)+'). ')+
-        L.length+' champions · méta '+(P.meta_patches||[]).join(', ')+' · méthode '+esc(P.method||'')+' · pool : '+pools+'.</p></section>';
+        L.length+' champions · méta '+(P.meta_patches||[]).join(', ')+' · méthode '+esc(P.method||'')+' · pool : '+pools+'.</p>'+
+        '<h3 class="adv-sub">Matchups vs synergies</h3><div class="cbody">'+blindScatterSvg(R,role,lname(role),{[id]:1},{single:true,href})+'</div>'+
+        '<p class="legend">'+SCATTER_LEG(thr)+' Clic sur une icône : sa fiche.</p></section>';
       host.querySelectorAll('button[data-bm]').forEach(b=>b.onclick=()=>{CB_MODE=b.dataset.bm;draw()});
     };
     draw();
@@ -880,7 +1283,9 @@ function blindChart(host,D,p,role){
         '<p class="legend">Probabilité qu’au moins un adversaire'+(mode==='matchups'?'':' (ou un allié)')+' ait dans son pool un champion qui fait perdre au moins '+Math.abs(thr)+' pts de winrate (sous la moyenne du champion). Plus c’est bas, plus le champion se blind pick facilement. '+
         'En couleur : les '+mine.length+' champions du '+esc(plabel)+' de '+esc(p.split('#')[0])+(BLIND_POOL?' (sélectionné dans le champion pool conseillé ci-dessus)':'')+' (numéro = rang dans le pool), le crochet relie son meilleur et son pire blind ; les autres champions du rôle sont en transparence. '+
         (missing.length?'Hors données (pick rate &lt; '+num(P.min_playrate??.5,1)+' % en '+roleName(role)+') : '+missing.join(', ')+'. ':'')+
-        L.length+' champions · méta '+(P.meta_patches||[]).join(', ')+' · méthode '+esc(P.method||'')+' · pool : '+pools+'.</p></section>';
+        L.length+' champions · méta '+(P.meta_patches||[]).join(', ')+' · méthode '+esc(P.method||'')+' · pool : '+pools+'.</p>'+
+        '<h3 class="adv-sub">Matchups vs synergies</h3><div class="cbody">'+blindScatterSvg(R,rk,roleName(role),rank,{})+'</div>'+
+        '<p class="legend">'+SCATTER_LEG(thr)+' Même mise en avant que ci-dessus (numéro = rang dans le pool).</p></section>';
       host.querySelectorAll('button[data-m]').forEach(b=>b.onclick=()=>{mode=b.dataset.m;draw()});
     };
     BLIND_REDRAW=draw;

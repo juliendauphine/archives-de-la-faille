@@ -15,6 +15,7 @@ import json
 import math
 import os
 import re
+import warnings
 from math import comb
 
 import numpy as np
@@ -109,13 +110,15 @@ def must_haves(T, n_games, meta_name, banned_k):
 
 # ---------------------------------------------------------------- matrices Δ2 d'un rôle
 class RoleData:
-    def __init__(self, role, B, MATCHUP_D2, SYNERGY_D2, extra=(), display_only=(), draft_bans=(), blind_mode=None):
+    def __init__(self, role, B, MATCHUP_D2, SYNERGY_D2, extra=(), display_only=(), draft_bans=(), blind_mode=None,
+                 exclude=()):
         self.role, self.lane = role, LANE_OF[role]
         lane = self.lane
         # bans de draft (page web) : le champion n'est jouable par personne -> retiré des adversaires et des alliés
         ban_k = {key(c) for c in draft_bans}
         self.pick = {l: {c: v["pick_rate"] for c, v in B["roles"][l].items() if key(c) not in ban_k} for l in LANES}
-        banned_k = {key(c) for c in BANNED.get(role, [])} | ban_k
+        # exclude : champions que le joueur ne veut pas jouer -> jamais candidats, mais toujours adversaires / alliés
+        banned_k = {key(c) for c in BANNED.get(role, [])} | ban_k | {key(c) for c in exclude}
         univ = list(dict.fromkeys(list(self.pick[lane]) + list(extra)))
         self.univ = [c for c in univ if c in MATCHUP_D2[lane] and key(c) not in banned_k]
         n_cand = len(self.univ)
@@ -166,6 +169,28 @@ def topx_cover(Minf, pools, x):
 
 
 CHUNK = 2_000   # pools évalués par lot : borne la taille des tableaux temporaires (pools × 5 × adversaires)
+
+
+def raw_terms(R, pools, mastery, X):
+    """Termes bruts (avant normalisation en σ) de chaque pool (lignes d'indices de R.univ)."""
+    pools = np.atleast_2d(pools)
+    out = {k: np.mean([topx_cover(b["Minf"], pools, X) @ b["w"] for b in R.blocks[k]], axis=0) for k in ("lane", "out")}
+    out["syn"] = np.mean([np.nanmean(b["M"][pools], axis=1) @ b["w"] for b in R.blocks["syn"]], axis=0)
+    out["util"] = np.mean([topx_cover(b["Minf"], pools, X) @ b["w"] for b in R.blocks["syn"]], axis=0)
+    out["mastery"] = mastery[pools].mean(axis=1)
+    out["valid"] = R.is_blind[pools].any(axis=1)
+    return out
+
+
+def mastery_vec(R, T, meta_name):
+    """Score B du joueur pour chaque champion de R.univ (0 si jamais joué au moins MIN_N fois)."""
+    mastery = np.zeros(len(R.univ))
+    if T is not None:
+        for c, row in T.iterrows():
+            m = meta_name.get(key(c))
+            if m in R.idx:
+                mastery[R.idx[m]] = max(mastery[R.idx[m]], row["score_B"])
+    return mastery
 
 
 # ---------------------------------------------------------------- bans conseillés
@@ -228,23 +253,17 @@ def optimise(R, must, mastery, weights, rng, also=None):
     free_idx = [i for i in sorted(R.cand) if i not in must_idx]
     k_free = POOL_SIZE - len(must_idx)
 
-    def raw_terms(pools):
-        pools = np.atleast_2d(pools)
-        out = {k: np.mean([topx_cover(b["Minf"], pools, X) @ b["w"] for b in R.blocks[k]], axis=0) for k in ("lane", "out")}
-        out["syn"] = np.mean([np.nanmean(b["M"][pools], axis=1) @ b["w"] for b in R.blocks["syn"]], axis=0)
-        out["util"] = np.mean([topx_cover(b["Minf"], pools, X) @ b["w"] for b in R.blocks["syn"]], axis=0)
-        out["mastery"] = mastery[pools].mean(axis=1)
-        out["valid"] = R.is_blind[pools].any(axis=1)
-        return out
+    def raw(pools):
+        return raw_terms(R, pools, mastery, X)
 
     sample = np.array([must_idx + list(rng.choice(free_idx, k_free, replace=False)) for _ in range(N_NORM_SAMPLE)])
     # chaque pool est noté indépendamment : évaluer l'échantillon par lots donne les mêmes valeurs, avec moins de mémoire
-    parts = [raw_terms(sample[i:i + CHUNK]) for i in range(0, len(sample), CHUNK)]
+    parts = [raw(sample[i:i + CHUNK]) for i in range(0, len(sample), CHUNK)]
     r0 = {t: np.concatenate([p[t] for p in parts]) for t in TERMS}
     norm = {t: (r0[t].mean(), r0[t].std() or 1.0) for t in TERMS}
 
     def score(pools):
-        r = raw_terms(pools)
+        r = raw(pools)
         z = {t: (r[t] - norm[t][0]) / norm[t][1] for t in TERMS}
         z["total"] = np.where(r["valid"], sum(weights[t] * z[t] for t in TERMS), -np.inf)
         return z
@@ -346,29 +365,29 @@ def advise_pair(player, role, draft_bans=(), locks=None, blind_mode=None):
             if m and m not in start:
                 start.append(m)
     R = RoleData(role, ctx["B"], ctx["MATCHUP_D2"], ctx["SYNERGY_D2"], [m["c"] for m in must], start, bans, blind_mode)
-    mastery = np.zeros(len(R.univ))
-    if T is not None:
-        for c, row in T.iterrows():
-            m = meta_name.get(key(c))
-            if m in R.idx:
-                mastery[R.idx[m]] = max(mastery[R.idx[m]], row["score_B"])
+    mastery = mastery_vec(R, T, meta_name)
     pools, start_e = optimise(R, [m["c"] for m in must], mastery, WEIGHTS[role], np.random.default_rng(SEED), start)
-    lane_b = R.blocks["lane"][0]
     shown = {c for q in pools for c in q["champs"]} | set(start)
     return {
         "games": int(n), "must": must, "pools": pools, "bans_applied": bans, "locks_ignored": ignored,
         "blind_mode": R.blind_mode,
         "start": start_e or {"champs": start, "bans": pool_bans(R, start)},
-        "role": {"opps": lane_b["opps"], "pr": [round(R.pick[R.lane][o], 3) for o in lane_b["opps"]],
-                 "d2": {c: [None if not np.isfinite(v) else round(float(v), 2) for v in lane_b["M"][R.idx[c]]]
-                        for c in shown if c in R.idx},
-                 # champions lockés hors méta : pas de données de blindabilité -> absents (affichés « – »)
-                 "p_counter": {c: round(float(R.pcount[i]), 4) for i, c in enumerate(R.univ)
-                               if c in ctx["B"]["roles"][R.lane]},
-                 "syn": syn_export(R, shown),
-                 "mu": syn_export(R, shown, "out"),
-                 "lockable": lockable(ctx["MATCHUP_D2"], role)},
+        "role": role_export(R, shown, ctx),
     }
+
+
+def role_export(R, shown, ctx):
+    """Données de rôle utiles aux graphes de la page (Δ2 en lane, p_counter, synergies, matchups hors lane)."""
+    lane_b = R.blocks["lane"][0]
+    return {"opps": lane_b["opps"], "pr": [round(R.pick[R.lane][o], 3) for o in lane_b["opps"]],
+            "d2": {c: [None if not np.isfinite(v) else round(float(v), 2) for v in lane_b["M"][R.idx[c]]]
+                   for c in shown if c in R.idx},
+            # champions lockés hors méta : pas de données de blindabilité -> absents (affichés « – »)
+            "p_counter": {c: round(float(R.pcount[i]), 4) for i, c in enumerate(R.univ)
+                          if c in ctx["B"]["roles"][R.lane]},
+            "syn": syn_export(R, shown),
+            "mu": syn_export(R, shown, "out"),
+            "lockable": lockable(ctx["MATCHUP_D2"], R.role)}
 
 
 def syn_export(R, champs, block="syn"):
@@ -384,6 +403,216 @@ def lockable(MATCHUP_D2, role):
     """Champions qu'on peut imposer dans le pool d'un rôle : présents dans matchup_d2_data.json pour cette lane."""
     banned_k = {key(c) for c in BANNED.get(role, [])}
     return sorted(c for c in MATCHUP_D2[LANE_OF[role]] if key(c) not in banned_k)
+
+
+# ---------------------------------------------------------------- construction guidée (onglet « Construire mon pool »)
+BUILD_SIZES = (3, 4, 5, 6)
+MAIN_SHARE, MAIN_MIN_N = 0.20, 15       # main = n°1 du score B s'il fait ≥ 20 % des parties du poste et ≥ 15 parties
+COMFORT_MASTERY_X = 2.0                 # comfort pick et 1er blind sans main : la maîtrise compte double
+COMFORT_PERF_W = 1.5                    # comfort pick : + COMFORT_PERF_W × score B du candidat (parties et winrate lissé)
+N_BUILD_NORM = 5_000                    # pools aléatoires de la taille visée pour la normalisation en σ
+BUILD_PHASES = ("blind", "comfort", "fill")
+
+
+def _fin(v, nd=3):
+    """Arrondi pour le JSON : None si la valeur n'est pas finie (le JSON n'a ni NaN ni Infinity)."""
+    v = float(v)
+    return round(v, nd) if math.isfinite(v) else None
+
+
+def build_step(player, role, size=5, picked=(), exclude=(), offmeta=None, phase=None, blind_mode=None, blind=None):
+    """Une étape de la construction guidée d'un champion pool.
+
+    picked : champions déjà choisis (dans l'ordre) ; exclude : champions que le joueur refuse (restent adversaires) ;
+    offmeta : champions hors méta autorisés (None = ceux qu'il a joués au moins MIN_N fois) ;
+    phase : "blind" (candidats blindables), "comfort" ou "fill" -> liste des candidats pour le prochain emplacement.
+    blind : champion de picked choisi comme blind pick (pour les bans du récapitulatif).
+    Chaque candidat est noté sur le pool final qu'il permet : picked + candidat, complété de façon gloutonne jusqu'à
+    `size` avec la même fonction de score que optimise() (termes en σ, couverture top-X) ; un pool complet renvoie le
+    récapitulatif (termes, contribution de chaque champion, faiblesses, bans)."""
+    if role not in LANE_OF:
+        raise ValueError("rôle inconnu")
+    size = int(size)
+    if size not in BUILD_SIZES:
+        raise ValueError("taille de pool : 3, 4, 5 ou 6")
+    if phase and phase not in BUILD_PHASES:
+        raise ValueError("phase inconnue")
+    with np.errstate(invalid="ignore"), warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)   # nanmean sur des lignes sans données (champions hors méta)
+        return _build_step(player, role, size, picked, exclude, offmeta, phase, blind_mode, blind)
+
+
+def _build_step(player, role, size, picked, exclude, offmeta, phase, blind_mode, blind):
+    ctx = _context()
+    D, meta_name, B = ctx["D"], ctx["meta_name"], ctx["B"]
+    lane = LANE_OF[role]
+    X = TOP_X.get(POOL_SIZE, 2)
+    canon = lambda c: meta_name.get(key(c), c)
+    picked = list(dict.fromkeys(canon(c) for c in picked))
+    exclude = [canon(c) for c in exclude if canon(c) not in picked]
+    meta = list(B["roles"][lane])
+    meta_k = {key(c) for c in meta}
+    off_all = [c for c in lockable(ctx["MATCHUP_D2"], role) if key(c) not in meta_k]
+
+    T, n = player_table(D, player, role)
+    played = []
+    if T is not None:
+        for c, row in T.iterrows():
+            m = canon(c)
+            played.append({"c": m, "n": int(row["n"]), "wr": round(100 * float(row["wr"]), 1),
+                           "score_B": round(float(row["score_B"]), 3), "share": round(float(row["share"]), 3),
+                           "offmeta": key(m) not in meta_k, "data": m in ctx["MATCHUP_D2"][lane]})
+    by_c = {p["c"]: p for p in played}
+    if offmeta is None:   # par défaut : les champions hors méta que le joueur a déjà joués
+        offmeta = [p["c"] for p in played if p["offmeta"] and p["data"]]
+    offmeta = [canon(c) for c in offmeta if canon(c) in off_all]
+
+    R = RoleData(role, B, ctx["MATCHUP_D2"], ctx["SYNERGY_D2"], offmeta + picked, (), (), blind_mode, exclude)
+    mastery = mastery_vec(R, T, meta_name)
+    # main : n°1 du score B (T est trié), s'il pèse assez dans les parties du poste
+    main = None
+    if played:
+        top = played[0]
+        if top["share"] >= MAIN_SHARE and top["n"] >= MAIN_MIN_N:
+            i = R.idx.get(top["c"])
+            main = dict(top, p_counter=None if i is None or top["c"] not in B["roles"][lane] else round(float(R.pcount[i]), 4),
+                        blindable=bool(i is not None and R.is_blind[i]), excluded=top["c"] in exclude)
+    out = {"games": int(n), "size": size, "top_x": X, "blind_mode": R.blind_mode, "blind_max_p": BLIND_MAX_P,
+           "main_rule": [MAIN_SHARE, MAIN_MIN_N], "weights": WEIGHTS[role], "comfort_mastery_x": COMFORT_MASTERY_X, "comfort_perf_w": COMFORT_PERF_W,
+           "played": played, "main": main, "meta": sorted(meta), "offmeta_all": off_all, "offmeta": offmeta,
+           "exclude": exclude, "picked": picked,
+           # chance d'être contré de tous les champions méta du rôle (choix d'un autre main, d'un champion hors liste)
+           "p_counter": {c: round(float(v["p_counter_" + R.blind_mode]), 4) for c, v in B["roles"][lane].items()
+                         if v.get("p_counter_" + R.blind_mode) is not None}}
+    missing = [c for c in picked if c not in R.idx]
+    if missing:
+        raise ValueError("pas de données Δ2 en " + lane + " : " + ", ".join(missing))
+    pick_idx = [R.idx[c] for c in picked]
+    free = [i for i in sorted(R.cand) if i not in pick_idx]
+    if len(pick_idx) > size:
+        raise ValueError("plus de champions choisis que la taille du pool")
+    if len(free) < size - len(pick_idx):
+        raise ValueError("pas assez de champions candidats : retire des exclusions")
+
+    # normalisation en σ par rapport à des pools aléatoires de la taille visée (comme optimise)
+    rng = np.random.default_rng(SEED)
+    cand_all = sorted(R.cand | set(pick_idx))
+    sample = np.array([rng.choice(cand_all, size, replace=False) for _ in range(N_BUILD_NORM)])
+    parts = [raw_terms(R, sample[i:i + CHUNK], mastery, X) for i in range(0, len(sample), CHUNK)]
+    r0 = {t: np.concatenate([p[t] for p in parts]) for t in TERMS}
+    norm = {t: (r0[t].mean(), r0[t].std() or 1.0) for t in TERMS}
+
+    def zterms(pools):
+        res = {t: [] for t in TERMS}
+        for i in range(0, len(pools), CHUNK):
+            r = raw_terms(R, pools[i:i + CHUNK], mastery, X)
+            for t in TERMS:
+                res[t].append((r[t] - norm[t][0]) / norm[t][1])
+        return {t: np.concatenate(v) for t, v in res.items()}
+
+    def total(z, w):   # un terme de poids nul ne compte pas, même s'il vaut NaN (pas de données de synergie)
+        return sum(w[t] * np.nan_to_num(z[t], nan=0.0, posinf=0.0, neginf=0.0) for t in TERMS if w[t])
+
+    base_w = WEIGHTS[role]
+
+    def complete(P):
+        """Complète chaque ligne de P (indices) jusqu'à `size`, en ajoutant à chaque fois le meilleur champion libre."""
+        F = np.array(free)
+        while P.shape[1] < size:
+            nP = len(P)
+            pools = np.concatenate([np.repeat(P, len(F), axis=0), np.tile(F, nP)[:, None]], axis=1)
+            tot = total(zterms(pools), base_w).reshape(nP, len(F))
+            tot[(P[:, :, None] == F[None, None, :]).any(axis=1)] = -np.inf
+            P = np.concatenate([P, F[np.argmax(tot, axis=1)][:, None]], axis=1)
+        return P
+
+    lane_b = R.blocks["lane"][0]
+    lw, Mlane = lane_b["w"], lane_b["M"]
+
+    def own_cover(i):   # couverture propre du champion en lane : Δ2 moyen pondéré par le pick rate des adversaires
+        ok = ~np.isnan(Mlane[i])
+        return round(float(np.nansum(Mlane[i] * lw) / lw[ok].sum()), 2) if ok.any() else None
+
+    def weak_list(idx, k=8):
+        """Adversaires de lane les moins bien couverts par le pool (couverture top-X), pondérés par leur pick rate."""
+        if not idx:
+            return []
+        cov = topx_cover(lane_b["Minf"], np.array([idx]), X)[0]
+        rows = []
+        for j, o in enumerate(lane_b["opps"]):
+            col = Mlane[idx, j]
+            if np.isnan(col).all() or not np.isfinite(cov[j]):
+                continue
+            best = [k_ for k_ in np.argsort(-np.nan_to_num(col, nan=-np.inf)) if not np.isnan(col[k_])][:X]
+            rows.append({"c": o, "pr": round(R.pick[lane][o], 2), "cover": round(float(cov[j]), 2),
+                         "best": [[R.univ[idx[b]], round(float(col[b]), 2)] for b in best]})
+        return sorted([r for r in rows if r["cover"] < 0], key=lambda r: r["pr"] * r["cover"])[:k]
+
+    def info(i):
+        c = R.univ[i]
+        p = by_c.get(c)
+        return {"c": c, "played": bool(p), "n": p["n"] if p else 0, "wr": p["wr"] if p else None,
+                "score_B": round(float(mastery[i]), 3), "offmeta": key(c) not in meta_k,
+                "p_counter": round(float(R.pcount[i]), 4) if c in B["roles"][lane] else None,
+                "blind": bool(R.is_blind[i]), "cover": own_cover(i)}
+
+    out["weak"] = weak_list(pick_idx)
+    if phase and len(pick_idx) < size:
+        cands = [i for i in free if R.is_blind[i]] if phase == "blind" else list(free)
+        if not cands:
+            raise ValueError("aucun blind pick possible (chance d'être contré < %d %%) parmi les candidats"
+                             % round(100 * BLIND_MAX_P))
+        w = dict(base_w)
+        # comfort pick, et 1er blind sans main (critère n°1 : champions déjà joués) : la maîtrise compte plus
+        if phase == "comfort" or (phase == "blind" and not pick_idx):
+            w["mastery"] = base_w["mastery"] * COMFORT_MASTERY_X
+        P = complete(np.array([pick_idx + [i] for i in cands]))
+        z = zterms(P)
+        tot = total(z, w)
+        rows = []
+        for r, i in enumerate(cands):
+            # comfort pick : bonus de performance du candidat lui-même (score B, comme pour détecter le main), en σ
+            bonus = COMFORT_PERF_W * float(mastery[i]) if phase == "comfort" else 0.0
+            rows.append(dict(info(i), score=round(float(tot[r]) + bonus, 3), pool_score=round(float(tot[r]), 3),
+                             perf_bonus=round(bonus, 3),
+                             z={t: _fin(z[t][r]) for t in TERMS},
+                             proj=[R.univ[j] for j in P[r][len(pick_idx) + 1:]]))
+        # à pool projeté égal (mêmes champions dans un autre ordre), le meilleur pool immédiat passe devant
+        now = total(zterms(np.array([pick_idx + [i] for i in cands])), w)
+        for r, v in zip(rows, now):
+            r["now"] = round(float(v), 3)
+        # comfort pick : tous les champions sont proposés, mais ceux déjà joués d'abord (puis le score)
+        first = (lambda r: not r["played"]) if phase == "comfort" else (lambda r: False)
+        rows.sort(key=lambda r: (first(r), -r["score"], -r["now"]))
+        out["phase"], out["phase_weights"], out["candidates"] = phase, w, rows
+
+    if len(pick_idx) == size:
+        pool = np.array([pick_idx])
+        z = zterms(pool)
+        zz = {t: _fin(z[t][0]) for t in TERMS}
+        zz["total"] = round(float(total(z, base_w)[0]), 3)
+        # contribution : part (pick rate) des adversaires de lane dont il est la meilleure réponse,
+        # et couverture perdue (pts, lane et hors lane) si on le retire du pool
+        full = raw_terms(R, pool, mastery, X)
+        best_of = np.nanargmax(np.where(np.isnan(Mlane[pick_idx]), -np.inf, Mlane[pick_idx]), axis=0)
+        has = ~np.isnan(Mlane[pick_idx]).all(axis=0)
+        contrib = []
+        for k_, i in enumerate(pick_idx):
+            rest = np.array([[j for j in pick_idx if j != i]])
+            r = raw_terms(R, rest, mastery, X)
+            share = float(lw[(best_of == k_) & has].sum())
+            contrib.append(dict(info(i), best_share=round(share, 3),
+                                best_vs=[lane_b["opps"][j] for j in np.argsort(-lw)
+                                         if has[j] and best_of[j] == k_][:6],
+                                loss_lane=_fin(full["lane"][0] - r["lane"][0]),
+                                loss_out=_fin(full["out"][0] - r["out"][0]),
+                                loss_syn=_fin(full["syn"][0] - r["syn"][0])))
+        blind = canon(blind) if blind and canon(blind) in picked else None   # None : pool_bans prend le moins contrable
+        out["summary"] = {"z": zz, "raw": {t: _fin(full[t][0]) for t in ("lane", "out", "syn", "util")},
+                          "valid": bool(R.is_blind[pick_idx].any()), "contrib": contrib,
+                          "weak": weak_list(pick_idx, 12), "bans": pool_bans(R, picked, blind),
+                          "role": role_export(R, picked, ctx)}
+    return out
 
 
 def main():
@@ -429,12 +658,7 @@ def main():
         for (p, r), (T, n, must) in info.items():
             if r != role:
                 continue
-            mastery = np.zeros(len(R.univ))
-            if T is not None:
-                for c, row in T.iterrows():
-                    m = meta_name.get(key(c))
-                    if m in R.idx:
-                        mastery[R.idx[m]] = max(mastery[R.idx[m]], row["score_B"])
+            mastery = mastery_vec(R, T, meta_name)
             # pool de départ = champion pool classique du site (top 5 du score B, ≥ MIN_N parties)
             start = []
             if T is not None:

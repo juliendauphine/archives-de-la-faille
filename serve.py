@@ -55,6 +55,24 @@ def _advice_api(query):
         return "400 Bad Request", json.dumps({"error": str(e)}, ensure_ascii=False).encode("utf-8")
 
 
+def _build_api(query):
+    """GET /pool_build_api?p=<joueur>&r=<ROLE>&size=3|4|5|6[&picked=A,B][&ex=C,D][&off=E,F][&phase=blind|comfort|fill]
+    [&blind=A][&bm=matchups|matchups_synergies] : une étape de la construction guidée du champion pool (pool_advice.build_step).
+    off absent = champions hors méta déjà joués ; off présent (même vide) = liste explicite."""
+    from urllib.parse import parse_qs
+    import pool_advice
+    q = parse_qs(query or "", keep_blank_values=True)
+    arg = lambda k: q.get(k, [""])[0]
+    lst = lambda k: [c for c in arg(k).split(",") if c.strip()]
+    try:
+        body = pool_advice.build_step(arg("p"), arg("r"), arg("size") or 5, lst("picked"), lst("ex"),
+                                      lst("off") if "off" in q else None, arg("phase") or None,
+                                      arg("bm") or None, arg("blind") or None)
+        return "200 OK", json.dumps(body, ensure_ascii=False).encode("utf-8")
+    except Exception as e:
+        return "400 Bad Request", json.dumps({"error": str(e)}, ensure_ascii=False).encode("utf-8")
+
+
 def _champion_api(query):
     """GET /champion_api?c=<champion>&r=<lane> : données de la page champion ; sans c : liste des champions par rôle ;
     ?scaling=<lane> : winrate par durée de partie de tous les champions du rôle."""
@@ -84,7 +102,7 @@ def _replay_api(query):
         return "400 Bad Request", json.dumps({"error": repr(e)}, ensure_ascii=False).encode("utf-8")
 
 
-API = {"/pool_advice_api": _advice_api, "/champion_api": _champion_api, "/replay_api": _replay_api}
+API = {"/pool_advice_api": _advice_api, "/pool_build_api": _build_api, "/champion_api": _champion_api, "/replay_api": _replay_api}
 
 
 # ------------------------------------------------------------------ cache HTTP / gzip
