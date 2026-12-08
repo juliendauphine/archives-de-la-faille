@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8">
+<style>
+:root{--bg:#0e1621;--panel:#152131;--ink:#e8e4d8;--mute:#8d9bb0;--line:#26364b;--gold:#d2ad5f;--blue:#5b9bf0;--red:#ef6b61;--win:#4cc58a}
+*{box-sizing:border-box;margin:0}
+html,body{width:1600px;height:900px;overflow:hidden;background:var(--bg)}
+body{font-family:Inter,"Segoe UI",system-ui,sans-serif;color:var(--ink);position:relative}
+.bgart{position:absolute;inset:0;background:url(https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Draven_0.jpg) 70% 20%/cover;opacity:.22;filter:saturate(.8) blur(1px)}
+.shade{position:absolute;inset:0;background:
+  linear-gradient(90deg,#0e1621 0%,#0e1621f2 34%,#0e1621b0 60%,#0e162199 100%),
+  radial-gradient(900px 500px at 82% 105%,#d2ad5f22,transparent 70%),
+  linear-gradient(180deg,transparent 70%,#0e1621 100%)}
+.frame{position:absolute;inset:22px;border:1px solid #d2ad5f40;border-radius:18px;pointer-events:none}
+.frame:before,.frame:after{content:"";position:absolute;width:46px;height:46px;border:3px solid var(--gold)}
+.frame:before{left:-2px;top:-2px;border-right:0;border-bottom:0;border-top-left-radius:18px}
+.frame:after{right:-2px;bottom:-2px;border-left:0;border-top:0;border-bottom-right-radius:18px}
+
+.left{position:absolute;left:78px;top:70px;width:600px}
+.brand{display:flex;align-items:center;gap:14px;font:800 22px Georgia,serif;color:var(--gold);letter-spacing:.3px}
+.new{font:800 13px Inter,"Segoe UI",sans-serif;letter-spacing:2px;color:var(--bg);background:var(--gold);padding:5px 12px;border-radius:999px}
+h1{font:800 82px/0.98 Georgia,serif;margin:34px 0 0;letter-spacing:-1px}
+h1 span{color:var(--gold);display:block}
+.sub{margin-top:22px;font-size:23px;line-height:1.45;color:#c9cfd9}
+.sub b{color:var(--ink)}
+
+.steps{margin-top:34px;display:flex;flex-direction:column;gap:14px}
+.step{display:flex;gap:16px;align-items:flex-start}
+.num{flex:none;width:40px;height:40px;border-radius:50%;border:2px solid var(--gold);color:var(--gold);display:flex;align-items:center;justify-content:center;font:800 18px Georgia,serif;background:#d2ad5f14}
+.step b{display:block;font-size:20px;line-height:1.2}
+.step small{display:block;font-size:16px;color:var(--mute);margin-top:3px;line-height:1.35}
+
+.cta{position:absolute;left:78px;bottom:66px;display:flex;align-items:center;gap:12px;font-size:19px;color:var(--mute)}
+.cta .path{display:flex;align-items:center;gap:10px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 18px;color:var(--ink);font-weight:600}
+.cta .path i{font-style:normal;color:var(--gold)}
+.cta .path em{font-style:normal;color:var(--bg);background:var(--gold);padding:3px 10px;border-radius:7px;font-weight:800}
+
+/* maquette */
+.mock{position:absolute;right:70px;top:66px;width:800px;background:#152131ee;border:1px solid var(--line);border-radius:18px;padding:22px 22px 20px;box-shadow:0 30px 80px #0009,0 0 0 1px #d2ad5f22;backdrop-filter:blur(6px)}
+.mh{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:14px}
+.mh h3{font:800 22px Georgia,serif;color:var(--gold)}
+.mh small{color:var(--mute);font-size:14px}
+.grid{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}
+.cp{background:var(--bg);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.cp.main{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold)}
+.cp.blindp{border-color:var(--blue);box-shadow:0 0 0 1px var(--blue)}
+.art{height:160px;background-size:cover;background-position:center 18%;position:relative}
+.art:after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,transparent 55%,#0e1621 100%)}
+.tags{position:absolute;right:7px;top:7px;display:flex;flex-direction:column;align-items:flex-end;gap:4px;z-index:1}
+.tag{font:800 10px Inter,"Segoe UI",sans-serif;letter-spacing:.8px;text-transform:uppercase;background:var(--gold);color:var(--bg);padding:3px 7px;border-radius:5px}
+.tag.blind{background:var(--blue);color:#fff}.tag.fill{background:#5d6b80;color:#fff}
+.body{padding:8px 11px 11px}
+.body h4{font:800 19px Georgia,serif;margin-bottom:6px}
+.st{margin-top:5px;line-height:1.15}
+.st b{font-size:17px}.st small{display:block;font-size:11.5px;color:var(--mute)}
+.learn{color:var(--gold)}
+
+.row2{display:grid;grid-template-columns:1.15fr 1fr;gap:12px;margin-top:14px}
+.box{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.box h5{font-size:13px;letter-spacing:1px;text-transform:uppercase;color:var(--mute);margin-bottom:10px;font-weight:700}
+.terms{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.terms span{display:flex;flex-direction:column;font-size:12px;color:var(--mute)}
+.terms b{font-size:18px;color:var(--win)}
+.total{margin-top:10px;padding-top:10px;border-top:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;font-size:14px;color:var(--mute)}
+.total b{font:800 30px/1 Georgia,serif;color:var(--win)}
+.bans{display:flex;gap:10px}
+.ban{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:12px;color:var(--mute)}
+.ban img{width:46px;height:46px;border-radius:9px;border:2px solid var(--red);filter:grayscale(.25)}
+.ban b{color:var(--ink);font-size:13px}
+.ok{margin-top:10px;font-size:13.5px;color:var(--win);display:flex;gap:8px;align-items:center}
+
+/* bulle : étape de choix */
+.pick{position:absolute;right:210px;bottom:46px;width:520px;background:#152131;border:1px solid var(--gold);border-radius:14px;padding:14px 16px;box-shadow:0 24px 60px #000b;transform:rotate(-1.2deg)}
+.pick h6{font:800 17px Georgia,serif;color:var(--gold);margin-bottom:8px}
+.pick h6 small{font:600 13px Inter,"Segoe UI",sans-serif;color:var(--mute);margin-left:6px}
+.pr{display:grid;grid-template-columns:22px 34px 1fr 84px 70px 74px;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--line);font-size:14px}
+.pr:first-of-type{border-top:0}
+.pr img{width:32px;height:32px;border-radius:7px}
+.pr .k{color:var(--mute);font-weight:700}
+.pr .n{font-weight:700}.pr .n small{display:block;font-weight:500;font-size:11.5px;color:var(--gold)}
+.pr .c{color:var(--win);font-weight:700;text-align:right}
+.pr .s{color:var(--win);font-weight:800;text-align:right}
+.pr .btn{justify-self:end;font-size:12.5px;font-weight:700;border:1px solid var(--line);border-radius:7px;padding:4px 9px}
+.pr.top .btn{background:var(--gold);color:var(--bg);border-color:var(--gold)}
+.pr.hl{background:linear-gradient(90deg,#d2ad5f14,transparent)}
+.ph{display:grid;grid-template-columns:22px 34px 1fr 84px 70px 74px;gap:8px;font-size:11px;color:var(--mute);text-transform:uppercase;letter-spacing:.6px;padding-bottom:4px}
+.ph span:nth-child(4),.ph span:nth-child(5){text-align:right}
+</style></head>
+<body>
+<div class="bgart"></div><div class="shade"></div><div class="frame"></div>
+
+<div class="left">
+  <div class="brand">⚔️ Archives de la Faille <span class="new">NOUVEAU</span></div>
+  <h1>Construire<span>mon pool</span></h1>
+  <p class="sub">Ton champion pool <b>étape par étape</b>, calculé sur <b>ton historique</b> et les matchups du ladder Émeraude+.</p>
+  <div class="steps">
+    <div class="step"><div class="num">1</div><div><b>Ton main, détecté automatiquement</b><small>Tu choisis : blind pick ou comfort pick ?</small></div></div>
+    <div class="step"><div class="num">2</div><div><b>Un blind pick qui ne se fait pas contrer</b><small>Moins de 50 % de chance d’être counter en premier pick</small></div></div>
+    <div class="step"><div class="num">3</div><div><b>Des side picks qui bouchent les trous</b><small>Le classement se recalcule à chaque champion ajouté</small></div></div>
+    <div class="step"><div class="num">4</div><div><b>Le récap complet</b><small>Rôle de chaque champion, faiblesses restantes, bans conseillés</small></div></div>
+  </div>
+</div>
+
+<div class="cta">Dispo maintenant <span class="path">Joueurs <i>›</i> ton profil <i>›</i> <em>Construire mon pool</em></span></div>
+
+<div class="mock">
+  <div class="mh"><h3>Ton champion pool en ADC</h3><small>CMS Thunder · 159 parties analysées</small></div>
+  <div class="grid">
+    <div class="cp main"><div class="art" style="background-image:url(https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Xayah_0.jpg)"><div class="tags"><span class="tag">★ Main</span><span class="tag">Comfort</span></div></div>
+      <div class="body"><h4>Xayah</h4><div class="st"><b>34</b><small>parties en ADC</small></div><div class="st"><b style="color:var(--blue)">53 %</b><small>de victoires</small></div></div></div>
+    <div class="cp blindp"><div class="art" style="background-image:url(https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Draven_0.jpg)"><div class="tags"><span class="tag blind">Blind pick</span></div></div>
+      <div class="body"><h4>Draven</h4><div class="st"><b class="learn">À apprendre</b><small>jamais joué en ADC</small></div><div class="st"><b style="color:var(--win)">25 %</b><small>chance d’être contré</small></div></div></div>
+    <div class="cp"><div class="art" style="background-image:url(https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Syndra_0.jpg)"><div class="tags"><span class="tag fill">Side pick</span></div></div>
+      <div class="body"><h4>Syndra</h4><div class="st"><b>9</b><small>parties en ADC</small></div><div class="st"><b style="color:var(--win)">78 %</b><small>de victoires</small></div></div></div>
+    <div class="cp"><div class="art" style="background-image:url(https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Karthus_0.jpg)"><div class="tags"><span class="tag fill">Side pick</span></div></div>
+      <div class="body"><h4>Karthus</h4><div class="st"><b class="learn">À apprendre</b><small>jamais joué en ADC</small></div><div class="st"><b style="color:var(--win)">+0,76</b><small>pts de couverture</small></div></div></div>
+    <div class="cp"><div class="art" style="background-image:url(https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Kalista_0.jpg)"><div class="tags"><span class="tag fill">Side pick</span></div></div>
+      <div class="body"><h4>Kalista</h4><div class="st"><b>3</b><small>parties en ADC</small></div><div class="st"><b style="color:var(--win)">+0,32</b><small>pts de couverture</small></div></div></div>
+  </div>
+  <div class="row2">
+    <div class="box"><h5>Score du pool</h5>
+      <div class="terms"><span>Matchup lane<b>+1,10 σ</b></span><span>Hors lane<b>+1,90 σ</b></span><span>Synergies<b>+3,17 σ</b></span><span>Maîtrise<b>+1,78 σ</b></span></div>
+      <div class="total"><span>vs 20 000 pools aléatoires</span><b>+5,91 σ</b></div></div>
+    <div class="box"><h5>Bans conseillés</h5>
+      <div class="bans">
+        <div class="ban"><img src="https://ddragon.leagueoflegends.com/cdn/16.23.1/img/champion/Yasuo.png"><b>Yasuo</b></div>
+        <div class="ban"><img src="https://ddragon.leagueoflegends.com/cdn/16.23.1/img/champion/Samira.png"><b>Samira</b></div>
+        <div class="ban"><img src="https://ddragon.leagueoflegends.com/cdn/16.23.1/img/champion/Mel.png"><b>Mel</b></div>
+        <div class="ban"><img src="https://ddragon.leagueoflegends.com/cdn/16.23.1/img/champion/Hwei.png"><b>Hwei</b></div>
+      </div>
+      <div class="ok">✔ Aucun adversaire de lane mal couvert</div></div>
+  </div>
+</div>
+
+<div class="pick">
+  <h6>Champion 2 sur 5 · Choisis ton Blind Pick</h6>
+  <div class="ph"><span>#</span><span></span><span>Champion</span><span>Contré</span><span>Score</span><span></span></div>
+  <div class="pr top hl"><span class="k">1</span><img src="https://ddragon.leagueoflegends.com/cdn/16.23.1/img/champion/Draven.png"><span class="n">Draven<small>À apprendre</small></span><span class="c">25 %</span><span class="s">+7,19 σ</span><span class="btn">Choisir</span></div>
+  <div class="pr"><span class="k">2</span><img src="https://ddragon.leagueoflegends.com/cdn/16.23.1/img/champion/Corki.png"><span class="n">Corki<small>À apprendre</small></span><span class="c" style="color:var(--gold)">45 %</span><span class="s">+6,69 σ</span><span class="btn">Choisir</span></div>
+  <div class="pr"><span class="k">3</span><img src="https://ddragon.leagueoflegends.com/cdn/16.23.1/img/champion/Aphelios.png"><span class="n">Aphelios<small>À apprendre</small></span><span class="c" style="color:var(--gold)">32 %</span><span class="s">+6,52 σ</span><span class="btn">Choisir</span></div>
+</div>
+</body></html>

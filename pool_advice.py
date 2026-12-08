@@ -15,6 +15,7 @@ import json
 import math
 import os
 import re
+import threading
 import warnings
 from math import comb
 
@@ -318,19 +319,23 @@ def optimise(R, must, mastery, weights, rng, also=None):
 
 # ---------------------------------------------------------------- recalcul à la demande (serveur web)
 _CTX = {}
+# préchargement au démarrage (serve._warmup) et requêtes en parallèle : une requête arrivée pendant le chargement
+# attend qu'il soit fini (au lieu de trouver _CTX à moitié rempli ou de tout recharger une 2e fois)
+_CTX_LOCK = threading.Lock()
 
 
 def _context(max_age=300):
     import time
-    now = time.time()
-    if "B" not in _CTX:
-        _CTX["B"] = _load("blindability_data.json")
-        _CTX["MATCHUP_D2"] = _load("matchup_d2_data.json")
-        _CTX["SYNERGY_D2"] = _load("synergie_d2_data.json")
-        _CTX["meta_name"] = {key(c): c for l in LANES for c in _CTX["MATCHUP_D2"][l]}
-    if now - _CTX.get("D_time", 0) > max_age:
-        _CTX["D"], _CTX["D_time"] = stats.build(), now
-    return _CTX
+    with _CTX_LOCK:
+        now = time.time()
+        if "B" not in _CTX:
+            _CTX["MATCHUP_D2"] = _load("matchup_d2_data.json")
+            _CTX["SYNERGY_D2"] = _load("synergie_d2_data.json")
+            _CTX["meta_name"] = {key(c): c for l in LANES for c in _CTX["MATCHUP_D2"][l]}
+            _CTX["B"] = _load("blindability_data.json")   # en dernier : sa présence dit que tout est chargé
+        if now - _CTX.get("D_time", 0) > max_age:
+            _CTX["D"], _CTX["D_time"] = stats.build(), now
+        return _CTX
 
 
 def advise_pair(player, role, draft_bans=(), locks=None, blind_mode=None):

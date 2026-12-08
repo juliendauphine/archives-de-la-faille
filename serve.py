@@ -105,6 +105,19 @@ def _replay_api(query):
 API = {"/pool_advice_api": _advice_api, "/pool_build_api": _build_api, "/champion_api": _champion_api, "/replay_api": _replay_api}
 
 
+def _warmup():
+    """Précharge pool_advice (numpy, pandas) et ses données dès le démarrage, en arrière-plan : le premier affichage de
+    « Construire mon pool » n'attend plus ce chargement (plusieurs secondes sur le CPU de Render)."""
+    try:
+        import pool_advice
+        pool_advice._context()
+    except Exception as e:
+        print("Préchargement de pool_advice en erreur :", repr(e))
+
+
+threading.Thread(target=_warmup, daemon=True, name="warmup").start()
+
+
 # ------------------------------------------------------------------ cache HTTP / gzip
 VERSIONED = ("app.js", "style.css")    # appelés avec ?v=<version> depuis les pages HTML
 _GZ = {}                               # chemin -> (clé de version, octets gzip)
