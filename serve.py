@@ -15,10 +15,6 @@ import sys
 import threading
 import stats
 from stats import BASE
-# importé ici, au démarrage, avant que Gunicorn n'accepte des requêtes (numpy + pandas : plusieurs secondes sur Render) :
-# importé dans un thread pendant qu'une requête l'importait aussi, Python rendait à la requête un module à moitié chargé
-# (« partially initialized module 'pool_advice' … has no attribute 'build_step' »)
-import pool_advice
 
 SITE = os.path.join(BASE, "site")
 # fichiers servis hors de site/ (chemin public -> fichier local)
@@ -46,6 +42,7 @@ def background_update():
 def _advice_api(query):
     """GET /pool_advice_api?p=<joueur>&r=<ROLE>&ban=A,B[&lock=C,D][&bm=matchups|matchups_synergies] : recalcule le top des pools conseillés avec ces bans / locks."""
     from urllib.parse import parse_qs
+    import pool_advice
     q = parse_qs(query or "", keep_blank_values=True)
     player, role = q.get("p", [""])[0], q.get("r", [""])[0]
     bans = [b for b in q.get("ban", [""])[0].split(",") if b.strip()]
@@ -63,6 +60,7 @@ def _build_api(query):
     [&blind=A][&bm=matchups|matchups_synergies] : une étape de la construction guidée du champion pool (pool_advice.build_step).
     off absent = champions hors méta déjà joués ; off présent (même vide) = liste explicite."""
     from urllib.parse import parse_qs
+    import pool_advice
     q = parse_qs(query or "", keep_blank_values=True)
     arg = lambda k: q.get(k, [""])[0]
     lst = lambda k: [c for c in arg(k).split(",") if c.strip()]
@@ -108,10 +106,10 @@ API = {"/pool_advice_api": _advice_api, "/pool_build_api": _build_api, "/champio
 
 
 def _warmup():
-    """Lit les données de pool_advice (matchups, synergies, parties) dès le démarrage, en arrière-plan : le premier
-    affichage de « Construire mon pool » n'attend plus ce chargement. Aucun import ici (le module est importé en haut
-    du fichier) ; une requête arrivée pendant la lecture attend la fin grâce au verrou de pool_advice._context."""
+    """Précharge pool_advice (numpy, pandas) et ses données dès le démarrage, en arrière-plan : le premier affichage de
+    « Construire mon pool » n'attend plus ce chargement (plusieurs secondes sur le CPU de Render)."""
     try:
+        import pool_advice
         pool_advice._context()
     except Exception as e:
         print("Préchargement de pool_advice en erreur :", repr(e))
