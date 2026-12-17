@@ -119,7 +119,7 @@ L'onglet **Replay** rejoue chaque partie de l'équipe sur la carte, à la maniè
 
 - **Barre de lecture** avec les repères des kills, objectifs et bâtiments, et des **bulles d'événements** (tueur → victime avec les assistants, PREMIER SANG, multi-kills, ACE, objectif pris…) ; vitesse de 1× à 80×.
 - **Courbe d'écart d'or** sur toute la partie : le survol donne l'écart à cet instant, un clic y amène la lecture.
-- **Lien direct vers un instant** : `replay.html#EUW1_8058931803&t=1890&speed=10` ouvre la partie à 31:30 en vitesse 10×.
+- **Lien direct vers un instant** : `replay#EUW1_8058931803&t=1890&speed=10` ouvre la partie à 31:30 en vitesse 10×.
 - **Raccourcis** : `Espace` lecture / pause, `←` / `→` ±15 s, `Début` / `Fin`, `1` … `6` pour la vitesse.
 
 L'API Riot ne donne pas tout ce que montre le jeu : `replay.py` reconstitue le reste à partir du match et de sa timeline.
@@ -206,6 +206,7 @@ Le notebook `team_pool.ipynb` étend l'optimiseur à l'équipe entière : **desc
 |---|---|
 | `download.py` | Télécharge les parties choisies (Clash, 5c5 classé) avec leur timeline |
 | `ranked.py` | Met à jour le cache SoloQ / Flex de la saison pour chaque joueur suivi |
+| `notes_site.py` | Note Vanilla : note les parties SoloQ / Flex du cache (calcul dans `note/`, non versionné) et écrit `site/notes/`, lu par la page joueur |
 | `stats.py` | Calcule les stats de chaque participant (dont stats à 15 min issues des timelines) |
 | `replay.py` | Prépare les données du replay d'une partie (positions, inventaires, objectifs…), servies sur `/replay_api` |
 | `pool_advice.py` | Moteur d'optimisation du champion pool et des bans |

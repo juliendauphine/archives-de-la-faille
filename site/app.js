@@ -22,7 +22,7 @@ const heat=vals=>{
     :'background:color-mix(in srgb,color-mix(in srgb,var(--blue) '+Math.round((v-mn)/(mx-mn)*100)+'%,var(--red)) 32%,transparent)'};
 
 document.body.insertAdjacentHTML('afterbegin','<header><b>Archives de la Faille</b><nav style="display:flex;gap:18px">'+
-[['index.html','Historique','h'],['replay.html','Replay','v'],['players.html','Joueurs','p'],['champions.html','Champions','c'],['champion.html','Fiche champion','m'],['adversaires.html','Adversaires','a'],['records.html','Records','r']]
+[['./','Historique','h'],['replay','Replay','v'],['players','Joueurs','p'],['champions','Champions','c'],['champion','Fiche champion','m'],['adversaires','Adversaires','a'],['records','Records','r']]
 .map(x=>'<a href="'+x[0]+'" class="'+((document.body.dataset.page==='j'?'p':document.body.dataset.page)===x[2]?'on':'')+'">'+x[1]+'</a>').join('')+'</nav></header>');
 
 Promise.all([
@@ -57,7 +57,7 @@ function players(D){
     R=[...R].sort((a,b)=>key==='p'?(a.p.localeCompare(b.p)||RORD.indexOf(a.pos)-RORD.indexOf(b.pos))*dir:dir*((b[key]??-1e9)-(a[key]??-1e9))*-1);
     app.innerHTML='<h1>Joueurs</h1><div class="bar"><label>Rôle <select id="r"><option value="">Tous</option>'+roles.map(r=>'<option value="'+r+'"'+(r===role?' selected':'')+'>'+ROLES[r]+'</option>').join('')+'</select></label></div>'+
     '<div class="scroll"><table><thead><tr><th class="s'+(key==='p'?' cur':'')+'" data-k="p">Joueur</th><th>Rôle</th>'+cols.map(c=>'<th class="s'+(c[0]===key?' cur':'')+'" data-k="'+c[0]+'">'+c[1]+(c[0]===key?(dir<0?' ▾':' ▴'):'')+'</th>').join('')+'</tr></thead><tbody>'+
-    R.map(r=>'<tr><td><a class="pl" href="player.html?p='+encodeURIComponent(r.p)+(r.pos==null?'':'&r='+r.pos)+'"'+(r.pos==null?' title="Aucune partie dans le dossier : page basée sur la SoloQ / Flex de la saison"':'')+'>'+who(r.p)+'</a></td><td>'+(r.pos==null?'–':roleName(r.pos))+'</td>'+cols.map(c=>{
+    R.map(r=>'<tr><td><a class="pl" href="player?p='+encodeURIComponent(r.p)+(r.pos==null?'':'&r='+r.pos)+'"'+(r.pos==null?' title="Aucune partie dans le dossier : page basée sur la SoloQ / Flex de la saison"':'')+'>'+who(r.p)+'</a></td><td>'+(r.pos==null?'–':roleName(r.pos))+'</td>'+cols.map(c=>{
       const k=c[0],st=k==='n'||!r.n?'':(H[r.pos||'']?.[k]?.(r[k])||'');
       return '<td style="'+st+'">'+(k==='n'?r.n:fs(r[k],c))+'</td>'}).join('')+'</tr>').join('')+
     '</tbody></table></div><p class="legend">Une ligne par joueur et par rôle joué. Les couleurs comparent chaque stat entre joueurs du même rôle (rouge = plus bas, bleu = plus haut, doré = meilleur). Les stats @15 ne comptent que les parties de 15 min ou plus avec timeline. KDA = total (K+A) / total des morts.</p>';
@@ -76,7 +76,7 @@ function records(D){
       const k=s[0];
       const L=(mode==='game'?D.rows:A).filter(r=>r[k]!=null).sort((a,b)=>b[k]-a[k]).slice(0,3);
       h+='<div class="card"><h2>'+s[1]+'</h2>'+(L.length?'<ol>'+L.map((r,i)=>'<li><span>'+(i+1)+'.</span><span>'+
-        (mode==='game'?'<a href="index.html#'+esc(r.game)+'" class="cell">'+img(r.champ,32,1)+'<span>'+who(r.p)+' <small>'+roleName(r.pos)+' · '+dt(r.date).split(' ')[0]+'</small></span></a>'
+        (mode==='game'?'<a href="./#'+esc(r.game)+'" class="cell">'+img(r.champ,32,1)+'<span>'+who(r.p)+' <small>'+roleName(r.pos)+' · '+dt(r.date).split(' ')[0]+'</small></span></a>'
         :'<span class="cell"><span>'+who(r.p)+' <small>'+roleName(r.pos)+' · '+r.n+' parties</small></span></span>')+
         '</span><b>'+fs(r[k],s)+'</b></li>').join('')+'</ol>':'<small>Pas de données</small>')+'</div>';
     });
@@ -147,7 +147,7 @@ function historyPage(D){  // pas « history » : masquerait window.history
     (G.length?'<div class="top"><div class="left"><div class="chips">'+chip('Winrate équipe',G)+(qs.length>1?qs.map(q=>chip(q,G.filter(g=>qn(g)===q))).join(''):'')+'</div><img class="vnl" src="assets/vanilla.png" alt="Vanilla Gaming"></div><div class="pies">'+pie(100,G)+pie(200,G)+'</div></div>'+
     G.map(g=>{
       const t=ours(g,sel),w=won(g,sel),us=g.players.filter(p=>p.team===t),op=g.players.filter(p=>p.team!==t);
-      return '<div class="g '+(w?'w':'l')+'" id="'+esc(g.id)+'"><div class="gh" tabindex="0"><span class="side '+(t===100?'b':'r')+'">'+(t===100?'Blue':'Red')+' side</span><b class="'+(w?'win':'loss')+'">'+(w?'Victoire':'Défaite')+'</b><span class="tm">'+us.map(p=>img(p.champ,36)).join('')+'<i>vs</i>'+op.map(p=>img(p.champ,36)).join('')+'</span><span class="meta">'+(g.replay?'<a class="ext rp" href="replay.html#'+esc(g.id)+'" onclick="event.stopPropagation()" title="Revoir la partie sur la carte">▶ Replay</a> · ':'')+esc(qn(g))+' · '+mmss(g.dur)+' · '+dt(g.date)+(dpmUrl(g,t)?' · <a class="ext" href="'+dpmUrl(g,t)+'" target="_blank" rel="noopener" onclick="event.stopPropagation()">dpm.lol ↗</a>':'')+' · <a class="ext" href="'+draftUrl(g)+'" target="_blank" rel="noopener" onclick="event.stopPropagation()">Draft ↗</a></span></div><div class="gd"></div></div>';
+      return '<div class="g '+(w?'w':'l')+'" id="'+esc(g.id)+'"><div class="gh" tabindex="0"><span class="side '+(t===100?'b':'r')+'">'+(t===100?'Blue':'Red')+' side</span><b class="'+(w?'win':'loss')+'">'+(w?'Victoire':'Défaite')+'</b><span class="tm">'+us.map(p=>img(p.champ,36)).join('')+'<i>vs</i>'+op.map(p=>img(p.champ,36)).join('')+'</span><span class="meta">'+(g.replay?'<a class="ext rp" href="replay#'+esc(g.id)+'" onclick="event.stopPropagation()" title="Revoir la partie sur la carte">▶ Replay</a> · ':'')+esc(qn(g))+' · '+mmss(g.dur)+' · '+dt(g.date)+(dpmUrl(g,t)?' · <a class="ext" href="'+dpmUrl(g,t)+'" target="_blank" rel="noopener" onclick="event.stopPropagation()">dpm.lol ↗</a>':'')+' · <a class="ext" href="'+draftUrl(g)+'" target="_blank" rel="noopener" onclick="event.stopPropagation()">Draft ↗</a></span></div><div class="gd"></div></div>';
     }).join(''):'<p class="empty">Aucune partie. Télécharge-en avec download.py (voir l’en-tête du fichier).</p>');
     $('#f').onchange=e=>{sel=e.target.value;draw()};
     app.querySelectorAll('.g').forEach(el=>{
@@ -179,7 +179,7 @@ function replayPage(D){
   const show=hash=>{
     g=G.find(x=>x.id===hash.split('&')[0])||g;sel.value=g.id;
     const t=ours(g,'');
-    $('#rl').innerHTML='<span class="side '+(t===100?'b':'r')+'">'+(t===100?'Blue':'Red')+' side</span> <b class="'+(won(g,'')?'win':'loss')+'">'+(won(g,'')?'Victoire':'Défaite')+'</b> · <a class="ext" href="index.html#'+esc(g.id)+'">Stats de la partie ↗</a>';
+    $('#rl').innerHTML='<span class="side '+(t===100?'b':'r')+'">'+(t===100?'Blue':'Red')+' side</span> <b class="'+(won(g,'')?'win':'loss')+'">'+(won(g,'')?'Victoire':'Défaite')+'</b> · <a class="ext" href="./#'+esc(g.id)+'">Stats de la partie ↗</a>';
     fr.src='replay/index.html#'+hash};
   const h0=location.hash.slice(1);show(h0&&h0.split('&')[0]===g.id?h0:g.id);
   sel.onchange=()=>{history.replaceState(null,'','#'+sel.value);show(sel.value)};
@@ -260,7 +260,7 @@ function playerRecords(D,R,p,qOf){
     const q=g?qn(g):(qOf&&qOf(r))||'';
     // partie du dossier -> historique du site ; partie SoloQ / Flex -> dpm.lol
     const [nm,tg]=(p||'').split('#');
-    const href=g?'index.html#'+esc(r.game):'https://dpm.lol/'+encodeURIComponent(nm)+'-'+encodeURIComponent(tg||'')+'?match='+String(r.game).split('_').pop();
+    const href=g?'./#'+esc(r.game):'https://dpm.lol/'+encodeURIComponent(nm)+'-'+encodeURIComponent(tg||'')+'?match='+String(r.game).split('_').pop();
     return '<a class="rec-sub" href="'+href+'"'+(g?'':' target="_blank" rel="noopener"')+'>'+img(r.champ,18,1)+'<span>'+esc(NAMES[r.champ]||r.champ)+(q?' · '+esc(q):'')+(r.date?' · '+fmtDate(r.date):'')+'</span></a>';
   };
   const cards=[
@@ -273,6 +273,136 @@ function playerRecords(D,R,p,qOf){
   return '<section class="prec"><h2>Ses records personnels</h2><div class="prec-grid">'+
     cards.map(c=>'<div class="prec-card"><small>'+c.t+'</small><b>'+c.v(c.r)+'</b>'+sub(c.r)+'</div>').join('')+
     '</div></section>';
+}
+
+// ---------- notes DPM.LOL (enregistrées dans le cache par python dpm_notes.py) ----------
+const dpmc=v=>v>=70?'var(--win)':v>=55?'var(--blue)':v>=40?'var(--gold)':'var(--red)';
+const dpmPlace=p=>p==null||p===''?'':p==='MVP'||p==='ACE'?p:(+p===1?'1er':p+'e');
+const dpmHref=(p,id)=>{const [nm,tg]=(p||'').split('#');return 'https://dpm.lol/'+encodeURIComponent(nm)+'-'+encodeURIComponent(tg||'')+'?match='+String(id).split('_').pop()};
+function dpmTile(N){
+  if(!N.length)return '';
+  const avg=N.reduce((a,r)=>a+r.dpm_score,0)/N.length,cnt=t=>N.filter(r=>r.dpm_place===t).length;
+  return '<div class="st" title="Moyenne des notes DPM.LOL de ses parties SoloQ / Flex notées à ce rôle"><small>Note DPM</small><b style="color:'+dpmc(avg)+'">'+num(avg)+'</b><small>'+N.length+' partie'+(N.length>1?'s':'')+' · '+cnt('MVP')+' MVP · '+cnt('ACE')+' ACE</small></div>';
+}
+// un champion par ligne, sur les parties notées (k = nom du champ de la note)
+function champNotes(host,N,k){
+  const m={};N.forEach(r=>(m[r.champ]??=[]).push(r));
+  const C=Object.entries(m).map(([c,x])=>{const sc=x.map(r=>r[k]),t=k=>x.reduce((a,r)=>a+r[k],0);
+    return {c,n:x.length,wr:100*x.filter(r=>r.win).length/x.length,kda:(t('k')+t('a'))/Math.max(1,t('d')),
+      avg:sc.reduce((a,b)=>a+b,0)/sc.length,max:Math.max(...sc),min:Math.min(...sc)}});
+  ctable(host,C,{key:'n',dir:-1},[['n','Parties',0],['wr','Victoires %',0],['kda','KDA moyen',2],['avg','Note moyenne',0],['max','Note max',0],['min','Note min',0]]);
+}
+function dpmNotes(host,N,p,role,qOf){
+  if(!host)return;
+  if(!N.length){host.innerHTML='<p class="empty">Aucune partie SoloQ / Flex notée par dpm.lol en '+roleName(role)+' pour l’instant. Pour en ajouter : favori « Notes DPM » sur la page du joueur sur dpm.lol, puis <code>python dpm_notes.py</code> (mode d’emploi : <code>dpm_bouton.html</code>).</p>';return}
+  // en haut : un champion par ligne (sur les parties notées) ; en dessous : la liste des parties
+  host.innerHTML='<section class="dpmn"><h2>Par champion <small>parties notées par dpm.lol en '+roleName(role)+'</small></h2><div class="dpm-champs"></div></section><div class="dpm-games"></div>';
+  champNotes(host.querySelector('.dpm-champs'),N,'dpm_score');
+  const box=host.querySelector('.dpm-games');
+  let all=false;
+  const draw=()=>{
+    const L=all?N:N.slice(0,15);
+    box.innerHTML='<section class="dpmn"><h2>Notes DPM.LOL <small>'+N.length+' partie'+(N.length>1?'s':'')+' notée'+(N.length>1?'s':'')+' en '+roleName(role)+'</small></h2>'+
+      '<div class="scroll"><table><thead><tr><th>Date</th><th>File</th><th>Champion</th><th>K / D / A</th><th>Résultat</th><th>Note</th><th>Place</th></tr></thead><tbody>'+
+      L.map(r=>'<tr><td>'+new Date(r.date).toLocaleDateString('fr-FR',{day:'numeric',month:'short'})+'</td><td>'+esc(qOf(r).replace('Classée ',''))+'</td>'+
+        '<td><a class="cell" href="'+dpmHref(p,r.game)+'" target="_blank" rel="noopener" title="Voir sur dpm.lol">'+img(r.champ,24)+'<span>'+cname(r.champ)+'</span></a></td>'+
+        '<td>'+r.k+' / '+r.d+' / '+r.a+'</td><td class="'+(r.win?'win':'loss')+'">'+(r.win?'Victoire':'Défaite')+'</td>'+
+        '<td><b class="dpm-score" style="--c:'+dpmc(r.dpm_score)+'">'+num(r.dpm_score)+'</b></td>'+
+        '<td>'+(r.dpm_place==='MVP'||r.dpm_place==='ACE'?'<span class="dpm-tag">'+r.dpm_place+'</span>':dpmPlace(r.dpm_place))+'</td></tr>').join('')+
+      '</tbody></table></div>'+
+      (N.length>15?'<p><button class="dpm-more">'+(all?'Voir moins':'Voir les '+N.length+' parties')+'</button></p>':'')+
+      '<p class="legend">Note sur 100 donnée par dpm.lol à chaque partie, et place parmi les 10 joueurs (MVP : meilleur de l’équipe gagnante, ACE : meilleur de l’équipe perdante). Notes récupérées avec le favori « Notes DPM » puis <code>python dpm_notes.py</code>.</p></section>';
+    const b=box.querySelector('.dpm-more');if(b)b.onclick=()=>{all=!all;draw()};
+  };draw();
+}
+
+// ---------- Note Vanilla (site/notes/, écrit par python notes_site.py) ----------
+// choix DPM / Vanilla : gardé d'une page à l'autre, pour tous les joueurs
+const noteMode=()=>{try{return localStorage.getItem('note')==='vanilla'?'vanilla':'dpm'}catch(_){return 'dpm'}};
+const saveNoteMode=m=>{try{localStorage.setItem('note',m)}catch(_){}};
+let VNIDX=null;const VNGAME={};  // chargés une seule fois : index.json au premier passage en Vanilla, une partie à son ouverture
+const getJson=u=>fetch(u).then(r=>{if(!r.ok)throw Error(u+' : '+r.status);return r.json()});
+const vnIndex=()=>VNIDX??=getJson('notes/index.json').catch(e=>{VNIDX=null;throw e});
+const vnGame=id=>VNGAME[id]??=getJson('notes/parties/'+encodeURIComponent(id)+'.json').catch(e=>{delete VNGAME[id];throw e});
+const VNK=['vn','vn_rel','vn_15','vn_apres','vn_place'];  // ordre des valeurs de index.json
+// notes centrées sur 50. Une partie : une couleur par quart. Une moyenne varie bien moins (écart type de 8 à 10 points entre joueurs) : seuils resserrés
+const vnColor=(v,hi,lo)=>{v=Math.round(v);return v>=hi?'var(--win)':v>=50?'var(--blue)':v>=lo?'var(--gold)':'var(--red)'};
+const vnc=v=>v==null?'var(--mute)':vnColor(v,75,25),vnAvgC=v=>v==null?'var(--mute)':vnColor(v,56,44);
+const vnRelC=v=>Math.abs(v||0)<.5?'var(--mute)':v>0?'var(--win)':'var(--red)';
+const vnRel=v=>v==null?'–':(Math.abs(v)<.5?'':v>0?'+':'−')+Math.round(Math.abs(v));
+const vnBadge=v=>v==null?'–':'<b class="dpm-score" style="--c:'+vnc(v)+'">'+num(v)+'</b>';
+const vnPlace=n=>n===1?'<span class="dpm-tag" title="Meilleur joueur de la partie">1er</span>':n+'e';
+const vnMean=(N,k)=>{const v=N.map(r=>r[k]).filter(x=>x!=null);return v.length?v.reduce((a,b)=>a+b,0)/v.length:null};
+const plural=(n,w)=>n+' '+w.split(' ').map(x=>x+(n>1?'s':'')).join(' ');
+function vnTile(N){
+  const avg=vnMean(N,'vn');
+  return '<div class="st" title="Moyenne de la Note Vanilla de ses parties SoloQ / Flex notées à ce rôle (50 = attendu)"><small>Note Vanilla</small><b style="color:'+vnAvgC(avg)+'">'+num(avg)+'</b><small>'+(N.length?plural(N.length,'partie notée'):'aucune partie notée')+'</small></div>';
+}
+// les 10 joueurs d'une partie ; site/notes/parties/ les range déjà par équipe, de Top à Support
+function vnDetail(g,p){
+  return '<table class="vn-ten"><thead><tr><th>Joueur</th><th>K / D / A</th><th>Avant 15</th><th>Après 15</th><th>Note</th><th>Rel<span class="vn-l">ative</span></th><th>Place</th></tr></thead>'+[100,200].map(t=>{
+    const T=g.joueurs.filter(j=>j.team===t);
+    return '<tbody><tr class="vn-team"><th colspan="7" scope="rowgroup"><b style="color:var(--'+(t===100?'blue':'red')+')">'+(t===100?'Blue side':'Red side')+'</b> · <span class="'+(T[0].win?'win':'loss')+'">'+(T[0].win?'Victoire':'Défaite')+'</span></th></tr>'+
+    T.map(j=>'<tr class="'+(j.nom===p?'tr':'')+(j.place===1?' vn-best':'')+'"><td><span class="cell">'+img(j.champ,28)+'<span class="vn-who"><span>'+(j.nom?who(j.nom):'–')+'</span><small>'+cname(j.champ)+' · '+roleName(j.pos)+'</small></span></span></td>'+
+      '<td>'+j.k+' / '+j.d+' / '+j.a+'</td><td>'+num(j.note_15)+'</td><td>'+num(j.note_apres_15)+'</td><td>'+vnBadge(j.note)+'</td>'+
+      '<td style="color:'+vnRelC(j.note_relative)+'">'+vnRel(j.note_relative)+'</td><td>'+vnPlace(j.place)+'</td></tr>').join('')+'</tbody>'}).join('')+
+    '</table><p class="legend">Partie de '+mmss(g.duree_s)+'. Ligne surlignée : '+esc(p.split('#')[0])+'. Cadre doré : meilleur joueur de la partie.'+(g.joueurs.some(j=>j.note_apres_15==null)?' Moins de 18 min : pas de note après 15 min.':'')+'</p>';
+}
+// A = toutes ses parties SoloQ / Flex au rôle, la plus récente d'abord ; N = celles qui ont une note
+function vnNotes(host,A,N,idx,p,role,qOf){
+  if(!A.length){host.innerHTML='<p class="empty">Aucune partie SoloQ / Flex en '+roleName(role)+' cette saison.</p>';return}
+  const card=(t,k,tip,rel)=>{const v=vnMean(N,k);return '<div class="prec-card" title="'+tip+'"><small>'+t+'</small><b style="color:'+(rel?vnRelC(v):vnAvgC(v))+'">'+(rel?vnRel(v):num(v))+'</b></div>'};
+  host.innerHTML='<section class="dpmn"><h2>Note Vanilla <small>'+(N.length?'moyennes sur '+plural(N.length,'partie notée'):'aucune partie notée')+' en '+roleName(role)+'</small></h2><div class="prec-grid">'+
+    card('Note globale','vn','Toute la partie')+card('Note relative','vn_rel','Note globale moins la moyenne de ses 4 alliés',1)+
+    card('Avant 15 min','vn_15','Les 15 premières minutes')+card('Après 15 min','vn_apres','Ce qu’il fait ensuite, vu sa situation à 15 min')+'</div></section>'+
+    (N.length?'<section class="dpmn"><h2>Par champion <small>parties notées en '+roleName(role)+'</small></h2><div class="vn-champs"></div></section>':'')+'<div class="vn-games"></div>';
+  if(N.length)champNotes(host.querySelector('.vn-champs'),N,'vn');
+  const box=host.querySelector('.vn-games');
+  let all=false;
+  const draw=()=>{
+    const L=all?A:A.slice(0,15);
+    box.innerHTML='<section class="dpmn"><h2>Parties <small>'+A.length+' en '+roleName(role)+(N.length?', dont '+plural(N.length,'notée'):'')+'</small></h2>'+
+      '<div class="scroll"><table class="vn-list"><thead><tr><th>Date</th><th>File</th><th>Champ<span class="vn-l">ion</span></th><th>K / D / A</th><th>Rés<span class="vn-l">ultat</span></th><th>Note</th><th>Rel<span class="vn-l">ative</span></th><th>Place</th></tr></thead><tbody>'+
+      L.map((r,i)=>{const day=new Date(r.date).toLocaleDateString('fr-FR',{day:'numeric',month:'short'}),ok=r.vn!=null,why=idx.non_notees[r.game];
+        return '<tr class="vn-row"'+(ok?' data-i="'+i+'"':'')+'><td>'+(ok?'<button class="vn-open" aria-expanded="false" aria-controls="vn'+i+'" aria-label="Les 10 joueurs de la partie du '+day+'">▸</button>':'<span class="vn-open"></span>')+day+'</td>'+
+        '<td>'+(qOf(r)==='Classée flex'?'flex':'solo<span class="vn-l">/duo</span>')+'</td><td><span class="cell">'+img(r.champ,24)+'<span class="vn-l">'+cname(r.champ)+'</span></span></td>'+
+        '<td>'+r.k+' / '+r.d+' / '+r.a+'</td><td class="'+(r.win?'win':'loss')+'">'+(r.win?'V<span class="vn-l">ictoire</span>':'D<span class="vn-l">éfaite</span>')+'</td>'+
+        (ok?'<td>'+vnBadge(r.vn)+'</td><td style="color:'+vnRelC(r.vn_rel)+'">'+vnRel(r.vn_rel)+'</td><td>'+vnPlace(r.vn_place)+'</td>'
+          :why?'<td colspan="3" class="vn-none">– <small>'+esc(why)+'</small></td>':'<td class="vn-none">–</td>'.repeat(3))+'</tr>'+
+        (ok?'<tr class="vn-det" id="vn'+i+'" hidden><td colspan="8"></td></tr>':'')}).join('')+
+      '</tbody></table></div>'+
+      (A.length>15?'<p><button class="dpm-more">'+(all?'Voir moins':'Voir les '+A.length+' parties')+'</button></p>':'')+
+      '<p class="legend">Notes sur 100, où 50 = ce qu’on attend de ce champion, à ce poste, dans cette situation. <b>Note</b> : toute la partie. <b>Relative</b> : la note moins la moyenne de ses 4 alliés. <b>Avant 15</b> : les 15 premières minutes. <b>Après 15</b> : la suite, vu sa situation à 15 min (« – » si la partie dure moins de 18 min). <b>Place</b> : rang parmi les 10 joueurs.<br>'+
+      'Une partie : vert dès 75, bleu dès 50, or dès 25, rouge en dessous. Une moyenne : vert dès 56, bleu dès 50, or dès 44, rouge en dessous. Attentes mesurées sur le patch '+esc(idx.modele)+' : notes moins précises sur les autres patchs.</p></section>';
+    box.querySelectorAll('tr[data-i]').forEach(tr=>tr.onclick=()=>{
+      const b=tr.querySelector('button'),det=tr.nextElementSibling,cell=det.firstElementChild,open=det.hidden,id=L[tr.dataset.i].game;
+      det.hidden=!open;b.setAttribute('aria-expanded',open);tr.classList.toggle('open',open);
+      if(!open||cell.querySelector('table'))return;
+      cell.innerHTML='<p class="legend">Chargement…</p>';
+      vnGame(id).then(g=>{cell.innerHTML=vnDetail(g,p)}).catch(e=>{console.error(e);cell.innerHTML='<p class="legend">Détail de la partie indisponible : referme puis rouvre la ligne pour réessayer.</p>'});
+    });
+    const b=box.querySelector('.dpm-more');if(b)b.onclick=()=>{all=!all;draw()};
+  };draw();
+}
+// switch « Note DPM / Note Vanilla » : change la tuile et l'onglet Historique sans recharger la page
+function noteSwitch(D,p,role,DN,qOf){
+  const sw=$('#nsw'),tile=$('#ntile'),host=$('#dpmn');
+  const A=[...srcRows(D,p,role,'soloq'),...srcRows(D,p,role,'flex')].sort((a,b)=>b.date-a.date);
+  const draw=()=>{
+    const mode=noteMode();
+    sw.querySelectorAll('button').forEach(b=>{const on=b.dataset.n===mode;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on)});
+    $('.hero').classList.toggle('vnm',mode==='vanilla');
+    if(mode==='dpm'){tile.innerHTML=dpmTile(DN);dpmNotes(host,DN,p,role,qOf);return}
+    vnIndex().then(idx=>{
+      if(noteMode()!=='vanilla')return;
+      const mine=idx.joueurs[p]||{},all=A.map(r=>mine[r.game]?{...r,...Object.fromEntries(VNK.map((k,i)=>[k,mine[r.game][i]]))}:r),N=all.filter(r=>r.vn!=null);
+      // la tuile DPM reste dessous, invisible : même largeur dans les deux modes, le switch ne bouge pas
+      tile.innerHTML='<div class="ntwo">'+vnTile(N)+dpmTile(DN)+'</div>';vnNotes(host,all,N,idx,p,role,qOf);
+    }).catch(e=>{console.error(e);if(noteMode()!=='vanilla')return;
+      tile.innerHTML=vnTile([]);host.innerHTML='<p class="empty">Notes Vanilla indisponibles. Pour les générer : <code>python notes_site.py</code>.</p>'});
+  };
+  sw.querySelectorAll('button').forEach(b=>b.onclick=()=>{saveNoteMode(b.dataset.n);draw()});
+  draw();
 }
 
 const TEAM={name:'Vanilla Gaming',logo:'assets/vanilla.png'};
@@ -384,8 +514,10 @@ function player(D){
   const R=D.rows.filter(r=>r.p===p&&r.pos===role);
   // aucune partie dans le dossier à ce rôle : la page se base sur la SoloQ / Flex de la saison
   const fromRanked=!R.length,B=fromRanked?[...srcRows(D,p,role,'soloq'),...srcRows(D,p,role,'flex')]:R;
-  if(!B.length){app.innerHTML='<p class="empty">'+(D.tracked.includes(p)?'Aucune partie pour '+esc(p.split('#')[0])+(role?' en '+roleName(role):'')+' (ni dans le dossier, ni en SoloQ / Flex cette saison).':'Joueur introuvable.')+' <a class="ext" href="players.html">Retour aux joueurs</a></p>';return}
+  if(!B.length){app.innerHTML='<p class="empty">'+(D.tracked.includes(p)?'Aucune partie pour '+esc(p.split('#')[0])+(role?' en '+roleName(role):'')+' (ni dans le dossier, ni en SoloQ / Flex cette saison).':'Joueur introuvable.')+' <a class="ext" href="players">Retour aux joueurs</a></p>';return}
   const soloIds=new Set((RK.soloq?.rows||[]).map(r=>r.game)),qOf=r=>soloIds.has(r.game)?'Classée solo/duo':'Classée flex';
+  // notes DPM.LOL (python dpm_notes.py) : parties SoloQ / Flex notées à ce rôle, de la plus récente à la plus ancienne
+  const DN=[...srcRows(D,p,role,'soloq'),...srcRows(D,p,role,'flex')].filter(r=>r.dpm_score!=null).sort((a,b)=>b.date-a.date);
   const o=summ(B),name=p.split('#')[0],w=B.filter(r=>r.win).length,dts=B.map(r=>r.date).filter(Boolean);
   const first=dts.length?new Date(Math.min(...dts)):null,last=dts.length?new Date(Math.max(...dts)):null;
   const t=k=>B.reduce((a,r)=>a+r[k],0),av=k=>num(t(k)/B.length,1);
@@ -397,22 +529,24 @@ function player(D){
   const fav=D.champs&&D.champs[p];
   document.querySelectorAll('.splash').forEach(e=>e.remove());
   if(fav)document.body.insertAdjacentHTML('beforeend','<div class="splash"><img src="https://ddragon.leagueoflegends.com/cdn/img/champion/splash/'+encodeURIComponent(champId(fav))+'_0.jpg" alt="" onerror="this.parentNode.remove()"></div>');
-  app.innerHTML='<p><a class="ext" href="players.html">← Joueurs</a></p>'+
+  app.innerHTML='<p><a class="ext" href="players">← Joueurs</a></p>'+
   '<section class="hero"><div class="pic"><img class="ph" src="assets/players/'+encodeURIComponent(name)+'.png" alt="" onerror="this.onerror=null;this.src=\'assets/player.svg\'"><img class="tl" src="'+TEAM.logo+'" alt="'+TEAM.name+'"></div>'+
   '<div class="hi"><div class="meta">'+(last?'<b>'+last.getFullYear()+'</b>':'')+'<span>'+roleName(role)+'</span><span><img src="'+TEAM.logo+'" alt=""><b>'+TEAM.name+'</b></span><span>'+FR+' France</span></div>'+
   '<h1>'+esc(name)+'</h1><p>'+(fromRanked
     ?'Aucune partie avec '+TEAM.name+' pour l’instant · stats SoloQ / Flex de la saison ('+B.length+' parties)'
     :R.length+' parties avec '+TEAM.name+(first?' depuis '+first.toLocaleDateString('fr-FR',{month:'long',year:'numeric'}):''))+' · '+esc(p.slice(name.length))+'</p>'+
-  (others.length?'<p style="margin-top:8px">Autres rôles : '+others.map(r=>'<a class="ext" href="player.html?p='+encodeURIComponent(p)+'&r='+r+'">'+roleName(r)+'</a>').join(' · ')+'</p>':'')+'</div>'+
+  (others.length?'<p style="margin-top:8px">Autres rôles : '+others.map(r=>'<a class="ext" href="player?p='+encodeURIComponent(p)+'&r='+r+'">'+roleName(r)+'</a>').join(' · ')+'</p>':'')+'</div>'+
+  '<div class="hs"><div class="nsw" id="nsw" role="group" aria-label="Note affichée"><button data-n="dpm">Note DPM</button><button data-n="vanilla">Note Vanilla</button></div>'+
   '<div class="stats"><div class="st"><small>'+(fromRanked?'Parties classées':'Parties')+'</small><b>'+B.length+'</b><small>'+w+' V · '+(B.length-w)+' D</small></div>'+
   '<div class="st"><small>Victoires</small><b>'+num(o.wr)+' %</b><small>'+w+' sur '+B.length+'</small></div>'+
-  '<div class="st"><small>KDA</small><b>'+num(o.kda,2)+'</b><small>'+av('k')+' / '+av('d')+' / '+av('a')+'</small></div></div></section>'+
-  '<nav class="ptabs" role="tablist"><button role="tab" data-t="data">Statistiques</button><button role="tab" data-t="pool">Champion pool</button><button role="tab" data-t="build">Construire mon pool</button></nav>'+
+  '<div class="st"><small>KDA</small><b>'+num(o.kda,2)+'</b><small>'+av('k')+' / '+av('d')+' / '+av('a')+'</small></div><div id="ntile"></div></div></div></section>'+
+  '<nav class="ptabs" role="tablist"><button role="tab" data-t="data">Statistiques</button><button role="tab" data-t="hist">Historique</button><button role="tab" data-t="pool">Champion pool</button><button role="tab" data-t="build">Construire mon pool</button></nav>'+
   '<div class="tabp" data-t="data">'+
   emeraldBadges(D,p,role,R)+
   playerRecords(D,B,p,qOf)+
   '<div id="radar"></div><div id="scatter"></div><h2 style="margin:24px 0 10px">Champions joués en '+roleName(role)+(fromRanked?' <small>(SoloQ + Flex de la saison)</small>':'')+'</h2><div id="ct"></div>'+
   '<p class="legend">Stats de '+esc(name)+' uniquement en '+roleName(role)+(fromRanked?', sur ses parties SoloQ et Flex de la saison (aucune partie dans le dossier)':'')+'. Clique sur un en-tête pour trier. Couleurs comparées entre ses champions.</p></div>'+
+  '<div class="tabp" data-t="hist"><div id="dpmn"></div></div>'+
   '<div class="tabp" data-t="pool">'+championPool(D,p,role)+'</div>'+
   '<div class="tabp" data-t="build"><div id="build"></div></div>';
   // construction guidée : calculée côté serveur, chargée seulement à la première ouverture de l'onglet
@@ -421,8 +555,9 @@ function player(D){
     app.querySelectorAll('.tabp').forEach(x=>x.hidden=x.dataset.t!==t);
     if(t==='build'&&!built){built=true;poolBuilder($('#build'),D,p,role)}};
   app.querySelectorAll('.ptabs button').forEach(b=>b.onclick=()=>{tab(b.dataset.t);location.hash=b.dataset.t==='data'?'stats':b.dataset.t});
-  tab(location.hash==='#pool'?'pool':location.hash==='#build'?'build':'data');
+  tab({'#pool':'pool','#build':'build','#hist':'hist'}[location.hash]||'data');
   ctable($('#ct'),L,{key:'n',dir:-1},cols);
+  noteSwitch(D,p,role,DN,qOf);
   chartBlock($('#radar'),D,p,role,'Radar',radarRender(D,p,role));
   chartBlock($('#scatter'),D,p,role,'Champions : winrate et écart d’or @15',scatterRender(p,role));
   adviceBlock($('#advice'),D,p,role);
@@ -430,7 +565,7 @@ function player(D){
 }
 
 // lien vers la fiche champion (champion.html) ; role = clé Riot (TOP…UTILITY) ou lane (top…support)
-const champHref=(c,role)=>'champion.html?c='+encodeURIComponent(c)+'&r='+encodeURIComponent(BROLE[role]||role);
+const champHref=(c,role)=>'champion?c='+encodeURIComponent(c)+'&r='+encodeURIComponent(BROLE[role]||role);
 const champLink=(c,role,label)=>'<a class="cplink" href="'+champHref(c,role)+'" title="Fiche de '+esc(NAMES[champId(c)]||c)+'">'+label+'</a>';
 
 // ---------- champion pool (méthode B) ----------
@@ -1488,7 +1623,7 @@ function metaChampion(){
   const q=new URLSearchParams(location.search);
   let LIST=null,C=null,champ=q.get('c')||'',role=MLANES.includes(q.get('r'))?q.get('r'):'',kind='matchups',lane=null,metaOnly=true,sk='d2',sdir=1;
   const nm=c=>esc(NAMES[champId(c)]||c),ic=(c,s)=>img(champId(c),s,1);
-  const link=(c,l)=>'champion.html?c='+encodeURIComponent(c)+'&r='+l;
+  const link=(c,l)=>'champion?c='+encodeURIComponent(c)+'&r='+l;
   const pct=(v,d=1)=>v==null?'–':num(v,d)+' %';
   const d2c=v=>v<=-2?'var(--red)':v<0?'#e67e22':v<2?'var(--blue)':'var(--win)';
   const fail=e=>{app.innerHTML='<h1>Fiche champion</h1><p class="empty">Impossible de charger les données : '+esc(e.message||e)+'</p>'};

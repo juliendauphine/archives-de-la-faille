@@ -11,3 +11,6 @@ percentiles/data/lolalytics_data_*.json
 percentiles/data/README_nouveau_patch.md
 # métadonnées Data Dragon du visualiseur (re-téléchargées au besoin par replay.py)
 cache/ddragon/
+promo/
+# calcul des notes de performance (modèle, parties extraites, résultats)
+note/

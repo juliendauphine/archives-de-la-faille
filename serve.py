@@ -159,9 +159,32 @@ def _respond(environ, start_response, body, ctype, cache, etag=None, gz_key=None
     return [] if environ.get("REQUEST_METHOD", "GET").upper() == "HEAD" else [body]
 
 
+def _page_route(path_info):
+    """Adresses sans .html des pages de site/ : renvoie (fichier à servir, adresse vers laquelle rediriger).
+    /champions -> champions.html ; /champions.html et /champions/ -> redirection vers /champions ; /index.html -> /.
+    /replay/ n'est pas redirigé : c'est le dossier du visualiseur (iframe de la page /replay)."""
+    rel = path_info.lstrip("/")
+    name = rel[:-5] if rel.endswith(".html") else rel.rstrip("/")
+    if not name or "/" in name or "\\" in name or not os.path.isfile(os.path.join(SITE, name + ".html")):
+        return None, None
+    if name == "index":
+        return None, "/"
+    if rel == name:
+        return name + ".html", None
+    if rel.endswith("/") and os.path.isdir(os.path.join(SITE, name)):
+        return None, None
+    return None, "/" + name
+
+
 def _static_response(environ, start_response):
     path_info = environ.get("PATH_INFO", "/")
-    rel = path_info.lstrip("/") or "index.html"
+    page, redirect = _page_route(path_info)
+    if redirect:
+        query = environ.get("QUERY_STRING", "")
+        start_response("301 Moved Permanently", [("Location", redirect + ("?" + query if query else "")),
+                                                 ("Cache-Control", "no-cache"), ("Content-Length", "0")])
+        return []
+    rel = page or path_info.lstrip("/") or "index.html"
     root = os.path.realpath(SITE)
     full = os.path.realpath(os.path.join(root, rel))
     if path_info in EXTRA and not os.path.isfile(full):

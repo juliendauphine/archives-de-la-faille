@@ -517,3 +517,45 @@ iframe.replay{display:block;width:100%;aspect-ratio:1280/780;max-height:calc(100
 .pb-ord i{font-style:normal;font-weight:700;color:var(--gold);margin-left:4px}
 .pb-ord button{border:0;background:none;padding:0 6px;cursor:pointer;color:var(--mute);font-size:15px}.pb-ord button:hover:not(:disabled){color:var(--gold)}.pb-ord button:disabled{opacity:.3;cursor:default}
 .pb-nav .adv-go+.adv-go{margin-left:0}
+/* notes DPM.LOL (page joueur) */
+.dpmn{margin:22px 0}
+.dpmn h2{margin:0 0 12px;font-size:1.25rem}
+.dpmn h2 small{color:var(--mute);font-weight:400;font-size:.8rem;margin-left:6px}
+.dpmn a.cell{display:inline-flex;align-items:center;gap:8px;color:inherit;text-decoration:none}
+.dpmn a.cell:hover span{text-decoration:underline}
+.dpm-score{display:inline-block;min-width:38px;text-align:center;padding:2px 8px;border-radius:6px;color:var(--c);background:color-mix(in srgb,var(--c) 14%,transparent)}
+.dpm-tag{display:inline-block;padding:1px 8px;border-radius:6px;font-weight:700;font-size:.85em;color:var(--gold);border:1px solid var(--gold)}
+.dpm-games th:nth-child(-n+3),.dpm-games td:nth-child(-n+3){text-align:left}
+/* switch Note DPM / Note Vanilla et Note Vanilla (page joueur) */
+.nsw{display:inline-flex;margin-bottom:10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);overflow:hidden}
+.nsw button{border:0;border-radius:0;padding:7px 14px;cursor:pointer;font-weight:600;font-size:14px}
+.nsw button:not(.on){color:var(--mute)}.nsw button:not(.on):hover{color:var(--ink)}
+.nsw button:focus-visible{outline:2px solid var(--blue);outline-offset:-3px}
+/* nom trop long pour tenir à côté des tuiles : elles passent dessous */
+.hero.vnm .hi{min-width:min-content}.hero.vnm h1{min-width:240px}
+#ntile{display:contents}
+.ntwo{display:grid}.ntwo>*{grid-area:1/1}.ntwo>.st+.st{visibility:hidden}
+.vn-list>thead th:nth-child(-n+3),.vn-list>tbody>.vn-row>td:nth-child(-n+3){text-align:left}
+.vn-row[data-i]{cursor:pointer}.vn-row[data-i]:hover td,.vn-row.open td{background:color-mix(in srgb,var(--gold) 7%,transparent)}
+.vn-open{display:inline-block;width:24px;height:24px;margin:-2px 6px -2px -6px;padding:0;border:0;background:none;color:var(--mute);line-height:24px;text-align:center;vertical-align:middle;cursor:pointer;transition:transform .15s}
+.vn-open:focus-visible{outline:2px solid var(--blue)}
+.vn-row.open .vn-open{transform:rotate(90deg);color:var(--gold)}
+.vn-none{color:var(--mute);white-space:normal}
+.vn-det>td{padding:4px 12px 10px;white-space:normal;background:var(--bg)}
+.vn-ten{min-width:0}.vn-ten th,.vn-ten td{padding:6px 10px}
+.vn-ten .vn-team th{text-align:left;padding-top:12px;color:var(--ink)}
+.vn-who{display:inline-flex;flex-direction:column;line-height:1.25;min-width:0}
+.vn-who small{font-weight:400}.vn-ten .tr .vn-who>span,.vn-ten .vn-best .vn-who>span{font-weight:700}.vn-ten .vn-best .vn-who>span{color:var(--gold)}
+/* mobile : mots abrégés et colonnes serrées, pour que les notes tiennent dans la largeur de l'écran */
+@media(max-width:640px){
+  .vn-l{display:none}
+  .vn-list{min-width:0;font-size:13px}.vn-list>thead th,.vn-list>tbody>.vn-row>td{padding:8px 3px}
+  .vn-list>thead th:first-child,.vn-list>tbody>.vn-row>td:first-child{padding-left:8px}.vn-list>thead th:last-child,.vn-list>tbody>.vn-row>td:last-child{padding-right:8px}
+  .vn-list th{font-size:11px}.vn-open{width:16px;margin-right:2px}
+  .vn-list .dpm-score{min-width:28px;padding:1px 5px}.vn-list .dpm-tag{padding:0 4px}
+  .vn-list>*>tr>:nth-child(4),.vn-ten>*>tr>:nth-child(2){word-spacing:-2px}
+  .vn-det>td{padding:2px 6px 8px}
+  .vn-ten{font-size:12px;table-layout:fixed}.vn-ten th,.vn-ten td{padding:6px 2px}
+  .vn-ten th{white-space:normal;font-size:10px}.vn-ten thead th:first-child{width:37%}.vn-ten thead th:nth-child(2){width:18%}
+  .vn-ten .ch{width:22px;height:22px;flex:none}.vn-ten .cell{gap:5px;max-width:100%}.vn-who>*{overflow:hidden;text-overflow:ellipsis}
+}
