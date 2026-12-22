@@ -134,7 +134,10 @@
     game.byPid = Object.fromEntries(game.participants.map((p) => [p.pid, p]));
     game.kills.sort((a, b) => a.t - b.t);
 
-    $("#map-img").src = `${game.ddragon}/img/map/map11.png`;
+    // photo de la carte actuelle (bushs compris, python replays_client.py --carte) ; à défaut, l'ancienne carte de Data Dragon
+    const mapImg = $("#map-img");
+    mapImg.onerror = () => { mapImg.onerror = null; mapImg.src = `${game.ddragon}/img/map/map11.png`; };
+    mapImg.src = "../assets/carte.webp";
     buildPanel(game);
     buildBuildings(game);
     buildChamps(game);

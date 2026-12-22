@@ -24,6 +24,7 @@ Usage :
   python replays_client.py --amis           # + les parties des joueurs de players.txt
   python replays_client.py --liste          # affiche seulement l'état de chaque partie
   python replays_client.py --patch 16.24 --vitesse 2
+  python replays_client.py --carte          # photo de la carte actuelle pour le site (site/assets/carte.webp)
 
 Seules les parties jouées dans un rôle prévu par players.txt sont gardées (ex. CMS Thunder : ADC ou Jungle). Le rôle
 vient du cache de ranked.py quand la partie y est (SoloQ / Flex : tri avant téléchargement), sinon du fichier .rofl
@@ -485,6 +486,52 @@ def setup_camera():
         "interfaceAll": False, "floatingText": False})
 
 
+# --------------------------------------------------------------------------- #
+# Carte du site : photo de la carte actuelle (bushs compris), alignée sur les positions relevées
+# --------------------------------------------------------------------------- #
+MAP_IMG = os.path.join(BASE, "site", "assets", "carte.webp")
+MAP_FRAME = (-120, -120, 14870, 14980)   # même cadre que map11.png de Data Dragon (site, replays_site.py, visualiseur)
+
+
+def to_screen(x, z, cal):
+    """Inverse de to_world : point de la carte au sol -> pixel de l'écran."""
+    k, ox, oy = cal
+    return 960 + ox + (x - CAM_X) * k, 540 + oy - (z - CAM_Z) * k
+
+
+def capture_map(client, prog):
+    """Lance un replay déjà téléchargé, montre le décor sans aucune unité ni interface, même caméra que les relevés,
+    et garde le cadre MAP_FRAME de l'image : site/assets/carte.webp (1024 x 1024). Capture brute : replays_client/carte_brute.png"""
+    games = sorted(((gid, g) for gid, g in prog["games"].items() if os.path.exists(rofl_path(client, gid))),
+                   key=lambda kv: kv[1]["date"], reverse=True)
+    if not games:
+        sys.exit("Aucun replay téléchargé : lance d'abord python replays_client.py pour en télécharger un.")
+    gid = games[0][0]
+    log(f"Carte : lecture du replay {gid}")
+    launch_replay(client, gid)
+    rpost("/replay/playback", {"time": 60, "paused": True})
+    time.sleep(2)
+    for _ in range(120):
+        if not rget("/replay/playback")["seeking"]:
+            break
+        time.sleep(1)
+    rpost("/replay/render", {
+        "cameraMode": "fps", "cameraAttached": False, "selectionName": "",
+        "cameraPosition": {"x": CAM_X, "y": CAM_H, "z": CAM_Z}, "cameraRotation": {"x": 0, "y": 90, "z": 0},
+        "fieldOfView": FOV, "farClip": 30000, "fogOfWar": False, "environment": True, "minions": False,
+        "particles": False, "champions": False, "characters": False,
+        "healthBarChampions": False, "healthBarMinions": False, "healthBarStructures": False, "healthBarPets": False,
+        "healthBarWards": False, "interfaceAll": False, "floatingText": False})
+    time.sleep(4)   # laisser le décor se charger entièrement
+    img = game_image()
+    img.save(os.path.join(OUT, "carte_brute.png"))
+    x0, y0 = to_screen(MAP_FRAME[0], MAP_FRAME[3], CHAMP_CAL)   # coin haut gauche
+    x1, y1 = to_screen(MAP_FRAME[2], MAP_FRAME[1], CHAMP_CAL)   # coin bas droit
+    img.crop((round(x0), round(y0), round(x1), round(y1))).resize((1024, 1024), Image.LANCZOS).save(MAP_IMG, "WEBP", quality=88)
+    close_replay(client)
+    log(f"Carte enregistrée : {MAP_IMG} (cadre {round(x0)},{round(y0)} -> {round(x1)},{round(y1)} sur la capture)")
+
+
 def to_world(sx, sy, cal):
     k, ox, oy = cal
     return CAM_X + (sx - 960 - ox) / k, CAM_Z - (sy - 540 - oy) / k
@@ -701,6 +748,8 @@ def main():
     ap.add_argument("--amis", action="store_true", help="inclure les parties des joueurs de players.txt")
     ap.add_argument("--vitesse", type=float, default=2.0, help="vitesse de lecture du replay (2 = ~0,7 s entre relevés)")
     ap.add_argument("--liste", action="store_true", help="afficher l'état du suivi et quitter")
+    ap.add_argument("--carte", action="store_true",
+                    help="photographier la carte actuelle (bushs compris) pour le site : site/assets/carte.webp, puis quitter")
     a = ap.parse_args()
 
     os.makedirs(OUT, exist_ok=True)
@@ -732,6 +781,9 @@ def main():
         return
     ensure_replay_api()
     window_mode_on()
+    if a.carte:
+        capture_map(client, prog)
+        return
 
     while True:
         filter_roles()

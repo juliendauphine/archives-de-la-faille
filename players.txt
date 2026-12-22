@@ -1,5 +1,6 @@
 // Un joueur par ligne, au format NomDeJeu#TAG (insensible à la casse)
 // Les lignes qui commencent par // sont ignorées
+// Autre compte du même joueur : l'ajouter en NomDeJeu#TAG (ses parties du dossier comptent pour le compte principal)
 CMS Thunder#EUW$ADC$Jungle$Twitch
 PoTato Seed#EUW$Mid$Top$Sylas
 Zx Oxygen#EUW$Jungle$Support$Kayn
@@ -8,5 +9,5 @@ Darkham94#EUW$Support$Mid$Morgana
 Dreamin91#EUW$ADC$Top$Support$Miss Fortune
 SarbacanePiquant#EUW$ADC$Jungle$Vayne
 Honey Badger#2845$Jungle$ADC$Jarvan IV
-MorseMinable#SPA$Top$Mid$Sion
+MorseMinable#SPA$Top$Mid$Sion$Dorgle#EUW
 Pierre 15#EUW$Top

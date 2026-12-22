@@ -261,9 +261,10 @@ code{background:var(--bg);padding:1px 5px;border-radius:4px}
   left: 50%;
   bottom: calc(100% + 8px);
   transform: translateX(-50%);
-  background: #141821;
+  background: var(--panel);   /* suit le thème clair / sombre (texte en var(--ink)) */
   color: var(--ink);
   border: 1px solid var(--line);
+  box-shadow: 0 6px 18px rgb(0 0 0 / .18);
   border-radius: 8px;
   padding: 6px 10px;
   font-size: 0.8rem;
@@ -542,8 +543,8 @@ iframe.replay{display:block;width:100%;aspect-ratio:1280/780;max-height:calc(100
 .nsw button{border:0;border-radius:0;padding:7px 14px;cursor:pointer;font-weight:600;font-size:14px}
 .nsw button:not(.on){color:var(--mute)}.nsw button:not(.on):hover{color:var(--ink)}
 .nsw button:focus-visible{outline:2px solid var(--blue);outline-offset:-3px}
-/* nom trop long pour tenir à côté des tuiles : elles passent dessous */
-.hero.vnm .hi{min-width:min-content}.hero.vnm h1{min-width:240px}
+/* nom trop long pour tenir à côté des tuiles : elles passent dessous (dans les deux modes : le switch ne fait rien bouger) */
+.hero .hi{min-width:min-content}.hero h1{min-width:240px}
 #ntile{display:contents}
 .ntwo{display:grid}.ntwo>*{grid-area:1/1}.ntwo>.st+.st{visibility:hidden}
 .vn-list>thead th:nth-child(-n+3),.vn-list>tbody>.vn-row>td:nth-child(-n+3){text-align:left}

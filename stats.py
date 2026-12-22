@@ -25,8 +25,23 @@ def tracked():
                 continue
             parts = [x.strip() for x in l.split("$")]
             roles = [ALIAS[x.lower()] for x in parts[1:] if x.lower() in ALIAS]
-            champ = next((x for x in parts[1:] if x and x.lower() not in ALIAS), "")
+            champ = next((x for x in parts[1:] if x and x.lower() not in ALIAS and "#" not in x), "")
             out.append((parts[0], roles, champ))
+    return out
+
+
+def alts():
+    """Autres comptes du même joueur (players.txt : un champ NomDeJeu#TAG après le compte principal)
+    -> {"nom#tag" en minuscules: compte principal}. Leurs parties du dossier comptent pour le compte principal."""
+    p = os.path.join(BASE, "players.txt")
+    out = {}
+    if os.path.exists(p):
+        for l in open(p, encoding="utf-8"):
+            l = l.strip()
+            if not l or l.startswith("//"):
+                continue
+            parts = [x.strip() for x in l.split("$")]
+            out.update({x.lower(): parts[0] for x in parts[1:] if "#" in x})
     return out
 
 
@@ -114,6 +129,7 @@ def build():
     roles = {t[0]: t[1] for t in T}
     champs = {t[0]: t[2] for t in T if t[2]}
     want = {l.lower(): l for l in labels}
+    want.update(alts())   # autres comptes : comptés pour le compte principal
     games, rows = [], []
     for path in glob.glob(os.path.join(GAMES, "*.json")):
         if path.endswith("_timeline.json"):
@@ -138,7 +154,7 @@ def build():
                         "pos": p.get("teamPosition", ""), "win": p["win"], "k": p["kills"], "d": p["deaths"],
                         "a": p["assists"], "dmg": p["totalDamageDealtToChampions"], "gold": p["goldEarned"],
                         "cs": p["totalMinionsKilled"] + p.get("neutralMinionsKilled", 0),
-                        "vis": p.get("visionScore", 0), "tr": bool(label), "s": s})
+                        "vis": p.get("visionScore", 0), "tr": bool(label), "lab": label, "s": s})
             if label:
                 rows.append({"p": label, **make_row(m["metadata"]["matchId"], info, p, s)})
         out.sort(key=lambda e: (e["team"], ORDER.get(e["pos"], 9)))

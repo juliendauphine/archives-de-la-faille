@@ -49,8 +49,15 @@ function players(D){
   const A=agg(D);
   if(!A.length){app.innerHTML='<p class="empty">Aucun joueur à afficher pour le moment.</p>';return}
   const cols=[['n','Parties',0],['wr','Victoires %',0],...S];
-  const H={};  // couleurs calculées par rôle
-  RORD.concat(['']).forEach(r=>{const g=A.filter(a=>a.n&&(a.pos||'')===r);H[r]={};cols.slice(1).forEach(c=>H[r][c[0]]=heat(g.map(a=>a[c[0]])))});
+  // seul joueur de son rôle : personne à qui le comparer chez nous, on le situe face aux joueurs Émeraude de ce rôle
+  // (benchmarks.json : moyenne Émeraude au milieu de l'échelle, min / max du ladder aux extrémités ; stats présentes dans RLAB seulement)
+  const heatEm=(role,k)=>{const b=BENCH[role],l=RLAB[k],mn=b?.min?.[l],mx=b?.max?.[l],av=b?.ranks?.Emerald?.[k];
+    if(mn==null||mx==null||av==null||!(mn<av&&av<mx))return null;
+    return v=>{if(v==null)return '';const t=v<av?.5*Math.max(0,(v-mn)/(av-mn)):.5+.5*Math.min(1,(v-av)/(mx-av));
+      return 'background:color-mix(in srgb,color-mix(in srgb,var(--blue) '+Math.round(t*100)+'%,var(--red)) 32%,transparent)'}};
+  const H={},SOLO=new Set();  // couleurs calculées par rôle ; SOLO : rôles comparés aux joueurs Émeraude
+  RORD.concat(['']).forEach(r=>{const g=A.filter(a=>a.n&&(a.pos||'')===r);H[r]={};if(r&&g.length===1)SOLO.add(r);
+    cols.slice(1).forEach(c=>H[r][c[0]]=(SOLO.has(r)&&heatEm(r,c[0]))||heat(g.map(a=>a[c[0]])))});
   let vnOk=null;  // Note Vanilla : null = en chargement, false = indisponible, true = chargée dans A[i].vn
   // même calcul que la tuile Note Vanilla de la page joueur : moyenne des parties SoloQ / Flex notées à ce rôle
   const vnCell=r=>{
@@ -66,7 +73,7 @@ function players(D){
     R.map(r=>'<tr><td><a class="pl" href="player?p='+encodeURIComponent(r.p)+(r.pos==null?'':'&r='+r.pos)+'"'+(r.pos==null?' title="Aucune partie dans le dossier : page basée sur la SoloQ / Flex de la saison"':'')+'>'+who(r.p)+'</a></td><td>'+(r.pos==null?'–':roleName(r.pos))+'</td>'+vnCell(r)+cols.map(c=>{
       const k=c[0],st=k==='n'||!r.n?'':(H[r.pos||'']?.[k]?.(r[k])||'');
       return '<td style="'+st+'">'+(k==='n'?r.n:fs(r[k],c))+'</td>'}).join('')+'</tr>').join('')+
-    '</tbody></table></div><p class="legend">Une ligne par joueur et par rôle joué. Les couleurs comparent chaque stat entre joueurs du même rôle (rouge = plus bas, bleu = plus haut, doré = meilleur). Les stats @15 ne comptent que les parties de 15 min ou plus avec timeline. KDA = total (K+A) / total des morts. Note Vanilla : moyenne de ses parties SoloQ / Flex notées à ce rôle, sur 100 (61 = attendu ; vert dès 70, bleu dès 55, or dès 40, rouge en dessous).</p>';
+    '</tbody></table></div><p class="legend">Une ligne par joueur et par rôle joué. Les couleurs comparent chaque stat entre joueurs du même rôle (rouge = plus bas, bleu = plus haut, doré = meilleur). Les stats @15 ne comptent que les parties de 15 min ou plus avec timeline. KDA = total (K+A) / total des morts.'+(SOLO.size?' Joueur seul à son rôle (pas de comparaison possible entre nous) : comparé aux joueurs Émeraude de ce rôle, sans doré (bleu = au-dessus de leur moyenne, rouge = en dessous ; victoires, écart d’or, kills et dégâts @15 non colorés, faute de référence).':'')+' Note Vanilla : moyenne de ses parties SoloQ / Flex notées à ce rôle, sur 100 (61 = attendu ; vert dès 70, bleu dès 55, or dès 40, rouge en dessous).</p>';
     app.querySelectorAll('th.s').forEach(th=>th.onclick=()=>{const k=th.dataset.k;if(k===key)dir=-dir;else{key=k;dir=k==='p'?1:-1}draw()});
     $('#r').onchange=e=>{role=e.target.value;draw()};
   };draw();
@@ -143,8 +150,10 @@ function vnWhy(j,F){
     (window.heimerBtn?heimerBtn(j):'')+   // assistant des notes (assistant.js)
     '<p class="legend">Chaque barre compare ce qu’il a fait aux joueurs du même poste, sur le même champion et dans la même situation : 50 (le trait) = attendu, plus = mieux (Survie : moins de morts). La note mélange ces questions selon leur poids à ce poste'+(F?.poids?' ; en gras, celles qui pèsent plus de 5 %':'')+'. Note sur 100, 61 = attendu.</p></div>';
 }
+// joueur suivi d'une partie du dossier : son compte principal (lab), même s'il jouait sur un autre compte (players.txt)
+const pid=p=>p.lab||(p.name+'#'+p.tag);
 const ours=(g,sel)=>{
-  if(sel){const p=g.players.find(x=>(x.name+'#'+x.tag).toLowerCase()===sel.toLowerCase());if(p)return p.team}
+  if(sel){const p=g.players.find(x=>pid(x).toLowerCase()===sel.toLowerCase());if(p)return p.team}
   const c={100:0,200:0};g.players.forEach(p=>p.tr&&c[p.team]++);return c[200]>c[100]?200:100};
 const pick=(g,t)=>{const c=g.players.filter(p=>p.team===t&&p.tr);if(!c.length)return null;let h=0;for(const ch of g.id)h=(h*31+ch.charCodeAt(0))>>>0;return c[h%c.length]};
 const nz=s=>String(s).toLowerCase().replace(/[^a-z0-9]/g,'');
@@ -161,7 +170,7 @@ const dpmUrl=(g,t)=>{const p=pick(g,t);return p?'https://dpm.lol/'+encodeURIComp
 const won=(g,sel)=>g.players.find(p=>p.team===ours(g,sel)).win;
 function historyPage(D){  // pas « history » : masquerait window.history
   let sel='';
-  const mine=p=>p.tr&&(!sel||(p.name+'#'+p.tag).toLowerCase()===sel.toLowerCase());
+  const mine=p=>p.tr&&(!sel||pid(p).toLowerCase()===sel.toLowerCase());
   const chip=(t,G)=>{
     const w=G.filter(g=>won(g,sel)).length,wr=G.length?100*w/G.length:0;
     return '<div class="chip"><span>'+esc(t)+'</span><b class="'+(wr>50?'win':wr<50?'loss':'')+'">'+num(wr)+' %</b><small>'+w+'V – '+(G.length-w)+'D</small></div>'};
@@ -454,16 +463,18 @@ function vnNotes(host,A,N,idx,p,role,qOf){
 function noteSwitch(D,p,role,DN,qOf){
   const sw=$('#nsw'),tile=$('#ntile'),host=$('#dpmn');
   const A=[...srcRows(D,p,role,'soloq'),...srcRows(D,p,role,'flex')].sort((a,b)=>b.date-a.date);
+  let lastVn='';
   const draw=()=>{
     const mode=noteMode();
     sw.querySelectorAll('button').forEach(b=>{const on=b.dataset.n===mode;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on)});
     $('.hero').classList.toggle('vnm',mode==='vanilla');
-    if(mode==='dpm'){tile.innerHTML=dpmTile(DN);dpmNotes(host,DN,p,role,qOf);return}
+    // tuile Vanilla déjà vue : gardée dessous, invisible, pour que la tuile ait la même largeur dans les deux modes
+    if(mode==='dpm'){tile.innerHTML=lastVn?'<div class="ntwo">'+dpmTile(DN)+lastVn+'</div>':dpmTile(DN);dpmNotes(host,DN,p,role,qOf);return}
     vnIndex().then(idx=>{
       if(noteMode()!=='vanilla')return;
       const mine=idx.joueurs[p]||{},all=A.map(r=>mine[r.game]?{...r,...Object.fromEntries(VNK.map((k,i)=>[k,mine[r.game][i]]))}:r),N=all.filter(r=>r.vn!=null);
       // la tuile DPM reste dessous, invisible : même largeur dans les deux modes, le switch ne bouge pas
-      tile.innerHTML='<div class="ntwo">'+vnTile(N)+dpmTile(DN)+'</div>';vnNotes(host,all,N,idx,p,role,qOf);
+      lastVn=vnTile(N);tile.innerHTML='<div class="ntwo">'+lastVn+dpmTile(DN)+'</div>';vnNotes(host,all,N,idx,p,role,qOf);
     }).catch(e=>{console.error(e);if(noteMode()!=='vanilla')return;
       tile.innerHTML=vnTile([]);host.innerHTML='<p class="empty">Notes Vanilla momentanément indisponibles.</p>'});
   };
@@ -2018,7 +2029,10 @@ const RC={S:360,min:-120,mx:14870,my:14980,
   px:x=>(x+120)/(14870+120)*360,py:y=>360-(y+120)/(14980+120)*360,
   P:[['0-15 min',0],['15-30 min',1],['30 min +',2]],
   camp:{Bleu:'Bleu',Gromp:'Gromp',Loups:'Loups',Raptors:'Raptors',Rouge:'Rouge',Krugs:'Krugs'}};
+// fond des cartes : photo de la carte actuelle (bushs compris, python replays_client.py --carte), même cadre que les positions ;
+// à défaut, l'ancienne carte de Data Dragon (sans bushs)
 const rcMap=()=>'https://ddragon.leagueoflegends.com/cdn/'+VER+'/img/map/map11.png';
+const rcImg=()=>'<img src="assets/carte.webp" alt="" onerror="this.onerror=null;this.src=\''+rcMap()+'\'">';
 const rcChamp=c=>esc(NAMES[c]||c);
 // dessine une heatmap (cellules [x,y,n] de la grille G) sur un canvas posé sur la carte
 function rcHeat(cv,cells,G,blur=7){
@@ -2034,7 +2048,7 @@ function rcHeat(cv,cells,G,blur=7){
     const f=Math.min(.999,t)*(ramp.length-1),k=Math.floor(f),u=f-k,a=ramp[k],b=ramp[k+1];
     D[i]=a[0]+(b[0]-a[0])*u;D[i+1]=a[1]+(b[1]-a[1])*u;D[i+2]=a[2]+(b[2]-a[2])*u;D[i+3]=Math.round(Math.min(.85,t*1.3)*255)}
   c.putImageData(o,0,0);return d.reduce((a,b)=>a+b,0)}
-const rcBox=(title,inner)=>'<figure class="rcbox"><figcaption>'+title+'</figcaption><div class="rcmap"><img src="'+rcMap()+'" alt="">'+inner+'</div></figure>';
+const rcBox=(title,inner)=>'<figure class="rcbox"><figcaption>'+title+'</figcaption><div class="rcmap">'+rcImg()+''+inner+'</div></figure>';
 function replaysTab(host,p,role){
   host.innerHTML='<p class="empty">Chargement…</p>';
   rcIndex().then(X=>{
@@ -2096,7 +2110,7 @@ function rcJungle(host,J,p){
         '<p class="rcnote">'+['gank','base','mort'].map(k=>{const L=ends.filter(e=>e.end===k);return L.length?endName[k]+' en moyenne à <b>'+t(avg(L.map(e=>e.t)))+'</b>':''}).filter(Boolean).join(' · ')+
         (clear.length?'<br>'+num(avg(clear),1)+' camp(s) de son côté en moyenne avant':'')+'</p></div>'+
       '<div class="rccard"><h4>Pathings les plus fréquents <small>(4 premiers camps)</small></h4>'+(paths.length?rcBars(paths):'<p class="rcnote">Pas assez de camps relevés.</p>')+'</div>'+
-      '<div class="rccard rcstart"><h4>Où il commence</h4><div class="rcmap"><img src="'+rcMap()+'" alt=""><svg viewBox="0 0 360 360">'+dots+'</svg></div><p class="rcnote"><span class="rcbadge b">côté bleu</span> <span class="rcbadge r">côté rouge</span></p></div>'+
+      '<div class="rccard rcstart"><h4>Où il commence</h4><div class="rcmap">'+rcImg()+'<svg viewBox="0 0 360 360">'+dots+'</svg></div><p class="rcnote"><span class="rcbadge b">côté bleu</span> <span class="rcbadge r">côté rouge</span></p></div>'+
     '</div>'+
     '<div class="rccard rcjlist">'+J.slice().sort((a,b)=>new Date(b.date)-new Date(a.date)).map(j=>
       '<div class="rcjrow"><b class="'+(j.win?'win':'loss')+'">'+(j.win?'V':'D')+'</b>'+img(j.champ,30,1)+'<span class="rcbadge '+(j.side===100?'b':'r')+'">'+(j.side===100?'Bleu':'Rouge')+'</span>'+
