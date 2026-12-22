@@ -17,3 +17,7 @@ for mid in sorted(replay.available()):
     with open(os.path.join(BASE, "site", "replays", mid + ".json"), "wb") as f:
         f.write(replay.game_json(mid))
 print(len(replay.available()), "partie(s) écrite(s) dans site/replays/")
+
+# onglet Replays de la page joueur (replays du client) : site/rc/
+import replays_site
+replays_site.main()

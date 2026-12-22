@@ -14,3 +14,9 @@ cache/ddragon/
 promo/
 # calcul des notes de performance (modèle, parties extraites, résultats)
 note/
+
+# originaux des images du site (le site utilise les versions .webp de site/assets/)
+images_originales/
+
+# positions/wards tirées des replays du client (replays_client.py)
+replays_client/

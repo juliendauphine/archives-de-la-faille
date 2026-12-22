@@ -14,6 +14,8 @@ Clé API : voir download.py (key.txt, RIOT_API_KEY ou --key). La « saison » = 
 """
 import argparse, datetime, json, os, sys, time
 
+import requests
+
 import download as dl
 import stats
 
@@ -32,6 +34,22 @@ def save(label, queue, c):
     os.replace(tmp, stats.cache_path(label, queue))
 
 
+def new_key(e):
+    """Riot chiffre le puuid différemment pour chaque clé API : après un changement de clé, l'ancien est refusé (400)."""
+    return e.response is not None and e.response.status_code == 400 and "decrypt" in e.response.text.lower()
+
+
+def renew_puuid(region, label, queue, c):
+    """Redemande le puuid avec la clé actuelle ; l'ancien reste dans anciens_puuid pour reconnaître les parties déjà téléchargées."""
+    old, c["puuid"] = c["puuid"], dl.puuid_of(region, label)
+    if c["puuid"] == old:
+        sys.exit(f"{label} : identifiant refusé par Riot, même redemandé avec la clé actuelle")
+    if old not in c.setdefault("anciens_puuid", []):
+        c["anciens_puuid"].append(old)
+    save(label, queue, c)
+    print(f"{label} (queue {queue}) : nouvelle clé API, identifiant du joueur mis à jour")
+
+
 def update(label, queue, region, since_s, limit):
     c = load(label, queue)
     if not c["puuid"]:
@@ -40,8 +58,14 @@ def update(label, queue, region, since_s, limit):
     started = int(time.time())
     ids, start = [], 0
     while True:
-        page = dl.api(region, f"/lol/match/v5/matches/by-puuid/{c['puuid']}/ids",
-                      {"queue": queue, "startTime": int(since), "start": start, "count": 100}) or []
+        try:
+            page = dl.api(region, f"/lol/match/v5/matches/by-puuid/{c['puuid']}/ids",
+                          {"queue": queue, "startTime": int(since), "start": start, "count": 100}) or []
+        except requests.HTTPError as e:
+            if start or not new_key(e):
+                raise
+            renew_puuid(region, label, queue, c)
+            continue
         ids += page
         if len(page) < 100:
             break

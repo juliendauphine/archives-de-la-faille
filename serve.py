@@ -17,6 +17,9 @@ import stats
 from stats import BASE
 
 SITE = os.path.join(BASE, "site")
+# types parfois absents de la table du système (Linux sur Render)
+mimetypes.add_type("image/webp", ".webp")
+mimetypes.add_type("image/x-icon", ".ico")
 # fichiers servis hors de site/ (chemin public -> fichier local)
 EXTRA = {"/blindability.json": os.path.join(BASE, "percentiles", "data", "blindability_data.json"),
          "/pool_advice.json": os.path.join(BASE, "percentiles", "data", "pool_advice.json")}
@@ -165,7 +168,7 @@ def _page_route(path_info):
     /replay/ n'est pas redirigé : c'est le dossier du visualiseur (iframe de la page /replay)."""
     rel = path_info.lstrip("/")
     name = rel[:-5] if rel.endswith(".html") else rel.rstrip("/")
-    if not name or "/" in name or "\\" in name or not os.path.isfile(os.path.join(SITE, name + ".html")):
+    if not name or name == "404" or "/" in name or "\\" in name or not os.path.isfile(os.path.join(SITE, name + ".html")):
         return None, None
     if name == "index":
         return None, "/"
@@ -174,6 +177,16 @@ def _page_route(path_info):
     if rel.endswith("/") and os.path.isdir(os.path.join(SITE, name)):
         return None, None
     return None, "/" + name
+
+
+def _not_found(environ, start_response):
+    """Page 404 du site (site/404.html), avec le code 404 pour que les moteurs de recherche ne l'indexent pas."""
+    p = os.path.join(SITE, "404.html")
+    body = open(p, "rb").read() if os.path.isfile(p) else b"Not Found"
+    ctype = "text/html; charset=utf-8" if os.path.isfile(p) else "text/plain; charset=utf-8"
+    start_response("404 Not Found", [("Content-Type", ctype), ("Content-Length", str(len(body))),
+                                     ("Cache-Control", "no-cache")])
+    return [] if environ.get("REQUEST_METHOD", "GET").upper() == "HEAD" else [body]
 
 
 def _static_response(environ, start_response):
@@ -197,9 +210,8 @@ def _static_response(environ, start_response):
     if os.path.isdir(full):
         full = os.path.join(full, "index.html")
 
-    if not os.path.isfile(full):
-        start_response("404 Not Found", [("Content-Type", "text/plain; charset=utf-8")])
-        return [b"Not Found"]
+    if not os.path.isfile(full) or os.path.basename(full) == "404.html":
+        return _not_found(environ, start_response)
 
     ctype, _ = mimetypes.guess_type(full)
     if not ctype:
@@ -227,6 +239,37 @@ def _static_response(environ, start_response):
 
 JSON = "application/json; charset=utf-8"
 
+# /data.json : gardé en mémoire tant que games/, cache/, players.txt et stats.py n'ont pas changé
+_DATA = {"sig": None, "body": None}
+_DATA_LOCK = threading.Lock()
+
+
+def _data_signature():
+    """Empreinte des fichiers lus par stats.build() : nom, date de modification et taille de chacun."""
+    sig = []
+    for d in (stats.GAMES, stats.CACHE):
+        if os.path.isdir(d):
+            sig += sorted((e.name, e.stat().st_mtime_ns, e.stat().st_size)
+                          for e in os.scandir(d) if e.is_file() and e.name.endswith(".json"))
+    for f in ("players.txt", "stats.py"):
+        p = os.path.join(BASE, f)
+        if os.path.isfile(p):
+            st = os.stat(p)
+            sig.append((f, st.st_mtime_ns, st.st_size))
+    return hashlib.md5(repr(sig).encode()).hexdigest()
+
+
+def _data_json():
+    """Contenu de /data.json : recalculé seulement si un fichier source a changé depuis le dernier calcul."""
+    global stats
+    sig = _data_signature()
+    with _DATA_LOCK:
+        if _DATA["sig"] != sig:
+            stats = importlib.reload(stats)
+            _DATA["body"] = json.dumps(stats.build(), ensure_ascii=False).encode("utf-8")
+            _DATA["sig"] = sig
+        return _DATA["body"], 'W/"' + sig[:16] + '"'
+
 
 def app(environ, start_response):
     """Point d'entrée WSGI pour Gunicorn (`gunicorn serve:app`, réglages dans gunicorn.conf.py)."""
@@ -238,9 +281,8 @@ def app(environ, start_response):
     path_info = environ.get("PATH_INFO", "/")
 
     if path_info == "/data.json":
-        importlib.reload(stats)
-        payload = json.dumps(stats.build(), ensure_ascii=False).encode("utf-8")
-        return _respond(environ, start_response, payload, JSON, "no-cache")
+        payload, etag = _data_json()
+        return _respond(environ, start_response, payload, JSON, "no-cache", etag=etag)
 
     if path_info in API:
         status, payload = API[path_info](environ.get("QUERY_STRING", ""))

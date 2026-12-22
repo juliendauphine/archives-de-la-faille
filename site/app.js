@@ -21,7 +21,7 @@ const heat=vals=>{
   return v=>v==null?'':v===mx?'background:color-mix(in srgb,var(--gold) 55%,transparent);font-weight:700;color:var(--ink)'
     :'background:color-mix(in srgb,color-mix(in srgb,var(--blue) '+Math.round((v-mn)/(mx-mn)*100)+'%,var(--red)) 32%,transparent)'};
 
-document.body.insertAdjacentHTML('afterbegin','<header><b>Archives de la Faille</b><nav style="display:flex;gap:18px">'+
+document.body.insertAdjacentHTML('afterbegin','<header><a class="brand" href="./"><img src="assets/logo.webp" alt="" width="38" height="38"><b>Archives de la Faille</b></a><nav style="display:flex;gap:2px 18px">'+
 [['./','Historique','h'],['replay','Replay','v'],['players','Joueurs','p'],['champions','Champions','c'],['champion','Fiche champion','m'],['adversaires','Adversaires','a'],['records','Records','r']]
 .map(x=>'<a href="'+x[0]+'" class="'+((document.body.dataset.page==='j'?'p':document.body.dataset.page)===x[2]?'on':'')+'">'+x[1]+'</a>').join('')+'</nav></header>');
 
@@ -30,7 +30,7 @@ Promise.all([
   fetch('https://ddragon.leagueoflegends.com/api/versions.json').then(r=>r.json()).then(v=>v[0]).catch(()=>null),
   fetch('benchmarks.json').then(r=>r.ok?r.json():null).catch(()=>null)
 ]).then(async([D,v,B])=>{BENCH=fixBench(B||{});if(v){VER=v;try{const j=await(await fetch('https://ddragon.leagueoflegends.com/cdn/'+v+'/data/en_US/champion.json')).json();for(const k in j.data)NAMES[k]=j.data[k].name}catch(_){}}D.roles=D.roles||{};D.rows=D.rows.filter(r=>{const R=D.roles[r.p];return !R||!R.length||R.includes(r.pos)});({j:player,a:opponents,h:historyPage,v:replayPage,p:players,c:champions,r:records,m:metaChampion})[document.body.dataset.page](D)})
-.catch(e=>{console.error(e);app.innerHTML='<p class="empty">Impossible de charger les données. Lance <code>python serve.py</code> puis ouvre http://localhost:8000</p>'});
+.catch(e=>{console.error(e);app.innerHTML='<p class="empty">Données momentanément indisponibles. Réessaie dans quelques instants.</p>'});
 
 function summ(R){
   const o={n:R.length,wr:100*R.filter(r=>r.win).length/R.length};
@@ -47,7 +47,7 @@ function agg(D){
 function players(D){
   let key='n',dir=-1,role='';
   const A=agg(D);
-  if(!A.length){app.innerHTML='<p class="empty">Ajoute des joueurs dans players.txt.</p>';return}
+  if(!A.length){app.innerHTML='<p class="empty">Aucun joueur à afficher pour le moment.</p>';return}
   const cols=[['n','Parties',0],['wr','Victoires %',0],...S];
   const H={};  // couleurs calculées par rôle
   RORD.concat(['']).forEach(r=>{const g=A.filter(a=>a.n&&(a.pos||'')===r);H[r]={};cols.slice(1).forEach(c=>H[r][c[0]]=heat(g.map(a=>a[c[0]])))});
@@ -107,11 +107,30 @@ function chart(g){
   '<line x1="'+L+'" x2="'+(W-Rt)+'" y1="'+mid+'" y2="'+mid+'" stroke="var(--mute)"/><polyline fill="none" stroke="var(--ink)" stroke-width="1.5" points="'+pts+'"/>'+yl(m,Tp+4)+yl(0,mid)+yl(-m,H-B-4)+hov+'</svg></div>';
 }
 const COLS=[['KDA',p=>p.s.kda,2],['Dégâts',p=>p.dmg,0],['DPM',p=>p.s.dpm,0],['Or',p=>p.gold,0],['CS',p=>p.cs,0],['Vision',p=>p.vis,0],['KP %',p=>p.s.kp,0],['Écart or @15',p=>p.s.gd15,0,1]];
-function team(g,id,Hs){
-  const T=g.players.filter(p=>p.team===id);
-  return '<h3 style="color:var(--'+(id===100?'blue':'red')+')">'+(id===100?'Blue side':'Red side')+' – '+g.kills[id]+' kills</h3><div class="scroll"><table><thead><tr><th>Joueur</th><th>K/D/A</th>'+COLS.map(c=>'<th>'+c[0]+'</th>').join('')+'</tr></thead><tbody>'+
-  T.map(p=>'<tr class="'+(p.tr?'tr':'')+'"><td><span class="cell">'+img(p.champ,28)+'<span>'+who(p.name+'#'+p.tag)+'</span></span></td><td>'+p.k+'/'+p.d+'/'+p.a+'</td>'+
-    COLS.map((c,i)=>{const v=c[1](p);return '<td style="'+Hs[i](v)+'">'+num(v,c[2],c[3])+'</td>'}).join('')+'</tr>').join('')+'</tbody></table></div>';
+// V : Note Vanilla de la partie (site/notes/equipe.json) si elle a pu être notée ; sinon pas de colonne Note (Clash)
+const vnOf=(V,p)=>V?.joueurs.find(j=>j.team===p.team&&nz(j.champ)===nz(p.champ));
+// icône de champion avec un cadre doré (MVP) ou bleu (ACE)
+const vnFrame=(j,html)=>j?.mvp_v3?'<span class="vfr '+j.mvp_v3.toLowerCase()+'" title="'+(j.mvp_v3==='MVP'?'MVP : meilleure note de l’équipe gagnante':'ACE : meilleure note de l’équipe perdante')+'">'+html+'</span>':html;
+function team(g,id,Hs,V){
+  const T=g.players.filter(p=>p.team===id),n=3+COLS.length;
+  return '<h3 style="color:var(--'+(id===100?'blue':'red')+')">'+(id===100?'Blue side':'Red side')+' – '+g.kills[id]+' kills</h3><div class="scroll"><table><thead><tr><th>Joueur</th><th>K/D/A</th>'+COLS.map(c=>'<th>'+c[0]+'</th>').join('')+(V?'<th>Note</th>':'')+'</tr></thead><tbody>'+
+  T.map((p,i)=>{const j=vnOf(V,p);return '<tr class="'+(p.tr?'tr':'')+'"><td><span class="cell">'+vnFrame(j,img(p.champ,28))+'<span>'+who(p.name+'#'+p.tag)+'</span></span></td><td>'+p.k+'/'+p.d+'/'+p.a+'</td>'+
+    COLS.map((c,i)=>{const v=c[1](p);return '<td style="'+Hs[i](v)+'">'+num(v,c[2],c[3])+'</td>'}).join('')+
+    (V?'<td class="vn-c">'+(j&&j.note_v3!=null?'<button class="vn-btn" data-t="'+id+'" data-i="'+i+'" aria-expanded="false" title="Voir d’où vient cette note">'+vnBadge(j.note_v3)+(j.mvp_v3?'<span class="dpm-tag'+(j.mvp_v3==='ACE'?' ace':'')+'">'+j.mvp_v3+'</span>':'')+'<span class="vn-car" aria-hidden="true">▾</span></button>':'–')+'</td></tr>'+
+      (j&&j.note_v3!=null?'<tr class="vn-why" hidden><td colspan="'+n+'"></td></tr>':''):'</tr>')}).join('')+'</tbody></table></div>';
+}
+// d'où vient la note : une barre par question de la note v3 (percentile, 50 = attendu), les plus lourdes à ce poste d'abord
+function vnWhy(j,F){
+  const w=k=>F?.poids?.[j.pos]?.[k],ax=Object.entries(j.axes_v3||{}).sort((a,b)=>(w(b[0])??0)-(w(a[0])??0));
+  const col=v=>v>=70?'var(--win)':v>=50?'var(--blue)':v>=30?'var(--gold)':'var(--red)';
+  return '<div class="why"><div class="why-h">'+img(j.champ,32)+'<div><b>'+(j.nom?who(j.nom):'–')+'</b> · Note '+vnBadge(j.note_v3)+
+    (j.note_v3_relative!=null?' <span style="color:'+vnRelC(j.note_v3_relative)+'">'+vnRel(j.note_v3_relative)+' vs ses alliés</span>':'')+
+    '<small class="why-sub">'+cname(j.champ)+' · '+roleName(j.pos)+(j.place_v3?' · '+(j.place_v3===1?'1er':j.place_v3+'e')+' des 10 joueurs':'')+'</small></div></div>'+
+    '<div class="why-g">'+ax.map(([k,v])=>'<div class="why-r'+(w(k)>5?' big':'')+'"><span class="why-l">'+esc(v3Label(k,j.pos))+'</span>'+
+      '<span class="why-bar" role="img" aria-label="'+esc(v3Label(k,j.pos))+' : '+Math.round(v)+' sur 100"><i style="width:'+v+'%;background:'+col(v)+'"></i><em></em></span>'+
+      '<b style="color:'+col(v)+'">'+Math.round(v)+'</b><small>'+(w(k)==null?'':'poids '+num(w(k),w(k)>0&&w(k)<1?1:0)+' %')+'</small></div>').join('')+'</div>'+
+    (window.heimerBtn?heimerBtn(j):'')+   // assistant des notes (assistant.js)
+    '<p class="legend">Chaque barre compare ce qu’il a fait aux joueurs du même poste, sur le même champion et dans la même situation : 50 (le trait) = attendu, plus = mieux (Survie : moins de morts). La note mélange ces questions selon leur poids à ce poste'+(F?.poids?' ; en gras, celles qui pèsent plus de 5 %':'')+'. Note sur 100, 61 = attendu.</p></div>';
 }
 const ours=(g,sel)=>{
   if(sel){const p=g.players.find(x=>(x.name+'#'+x.tag).toLowerCase()===sel.toLowerCase());if(p)return p.team}
@@ -140,51 +159,83 @@ function historyPage(D){  // pas « history » : masquerait window.history
     return '<div class="chip pie"><div class="pl8" style="color:var(--'+c+')">'+(t===100?'Blue':'Red')+' side</div>'+
       '<div class="pc" style="--ring:var(--'+c+');background:'+(n?'conic-gradient(var(--win) 0 '+wr+'%,var(--red) '+wr+'% 100%)':'var(--line)')+'"><span class="'+(!n?'':wr>50?'win':wr<50?'loss':'')+'">'+(n?num(wr)+' %':'–')+'</span></div>'+
       '<div class="pn8">'+n+' partie'+(n>1?'s':'')+'</div><small>'+w+'V – '+(n-w)+'D</small></div>'};
+  let VE={};   // Note Vanilla des parties du dossier (site/notes/equipe.json)
   const draw=()=>{
     const G=D.games.filter(g=>g.players.some(mine)||(!sel&&!g.players.some(p=>p.tr)));
     const qs=[...new Set(G.map(qn))];
     app.innerHTML='<h1>Historique</h1><div class="bar"><label>Joueur <select id="f"><option value="">Tous</option>'+D.tracked.map(t=>'<option'+(t===sel?' selected':'')+'>'+esc(t)+'</option>').join('')+'</select></label><span>'+G.length+' partie(s)</span></div>'+
-    (G.length?'<div class="top"><div class="left"><div class="chips">'+chip('Winrate équipe',G)+(qs.length>1?qs.map(q=>chip(q,G.filter(g=>qn(g)===q))).join(''):'')+'</div><img class="vnl" src="assets/vanilla.png" alt="Vanilla Gaming"></div><div class="pies">'+pie(100,G)+pie(200,G)+'</div></div>'+
+    (G.length?'<div class="top"><div class="left"><div class="chips">'+chip('Winrate équipe',G)+(qs.length>1?qs.map(q=>chip(q,G.filter(g=>qn(g)===q))).join(''):'')+'</div><img class="vnl" src="assets/vanilla.webp" alt="Vanilla Gaming"></div><div class="pies">'+pie(100,G)+pie(200,G)+'</div></div>'+
     G.map(g=>{
-      const t=ours(g,sel),w=won(g,sel),us=g.players.filter(p=>p.team===t),op=g.players.filter(p=>p.team!==t);
-      return '<div class="g '+(w?'w':'l')+'" id="'+esc(g.id)+'"><div class="gh" tabindex="0"><span class="side '+(t===100?'b':'r')+'">'+(t===100?'Blue':'Red')+' side</span><b class="'+(w?'win':'loss')+'">'+(w?'Victoire':'Défaite')+'</b><span class="tm">'+us.map(p=>img(p.champ,36)).join('')+'<i>vs</i>'+op.map(p=>img(p.champ,36)).join('')+'</span><span class="meta">'+(g.replay?'<a class="ext rp" href="replay#'+esc(g.id)+'" onclick="event.stopPropagation()" title="Revoir la partie sur la carte">▶ Replay</a> · ':'')+esc(qn(g))+' · '+mmss(g.dur)+' · '+dt(g.date)+(dpmUrl(g,t)?' · <a class="ext" href="'+dpmUrl(g,t)+'" target="_blank" rel="noopener" onclick="event.stopPropagation()">dpm.lol ↗</a>':'')+' · <a class="ext" href="'+draftUrl(g)+'" target="_blank" rel="noopener" onclick="event.stopPropagation()">Draft ↗</a></span></div><div class="gd"></div></div>';
-    }).join(''):'<p class="empty">Aucune partie. Télécharge-en avec download.py (voir l’en-tête du fichier).</p>');
+      const t=ours(g,sel),w=won(g,sel),us=g.players.filter(p=>p.team===t),op=g.players.filter(p=>p.team!==t),V=VE[g.id],ic=p=>vnFrame(vnOf(V,p),img(p.champ,36));
+      return '<div class="g '+(w?'w':'l')+'" id="'+esc(g.id)+'"><div class="gh" tabindex="0"><span class="side '+(t===100?'b':'r')+'">'+(t===100?'Blue':'Red')+' side</span><b class="'+(w?'win':'loss')+'">'+(w?'Victoire':'Défaite')+'</b><span class="tm">'+us.map(ic).join('')+'<i>vs</i>'+op.map(ic).join('')+'</span><span class="meta">'+(g.replay?'<a class="ext rp" href="replay#'+esc(g.id)+'" onclick="event.stopPropagation()" title="Revoir la partie sur la carte">▶ Replay</a> · ':'')+esc(qn(g))+' · '+mmss(g.dur)+' · '+dt(g.date)+(dpmUrl(g,t)?' · <a class="ext" href="'+dpmUrl(g,t)+'" target="_blank" rel="noopener" onclick="event.stopPropagation()">dpm.lol ↗</a>':'')+' · <a class="ext" href="'+draftUrl(g)+'" target="_blank" rel="noopener" onclick="event.stopPropagation()">Draft ↗</a></span></div><div class="gd"></div></div>';
+    }).join(''):'<p class="empty">Aucune partie pour le moment.</p>');
     $('#f').onchange=e=>{sel=e.target.value;draw()};
     app.querySelectorAll('.g').forEach(el=>{
       const open=()=>{const b=el.querySelector('.gd');if(!b.innerHTML){
         const g=D.games.find(x=>x.id===el.id),Hs=COLS.map(c=>heat(g.players.map(c[1])));
-        b.innerHTML=team(g,100,Hs)+team(g,200,Hs)+'<p class="legend">Couleurs : rouge = plus bas, bleu = plus haut de la partie, doré = meilleur des 10 joueurs.</p>'+chart(g)}
+        const V=VE[g.id];
+        b.innerHTML=team(g,100,Hs,V)+team(g,200,Hs,V)+'<p class="legend">Couleurs : rouge = plus bas, bleu = plus haut de la partie, doré = meilleur des 10 joueurs.'+
+          (V?' <b>Note</b> : Note Vanilla sur 100 (61 = attendu pour ce champion, à ce poste, dans cette situation) ; clique dessus pour voir d’où elle vient. Cadre doré : MVP, meilleure note de l’équipe gagnante ; cadre bleu : ACE, meilleure note de l’équipe perdante.':'')+'</p>'+chart(g);
+        b.querySelectorAll('.vn-btn').forEach(btn=>btn.onclick=e=>{
+          e.stopPropagation();
+          const tr=btn.closest('tr'),row=tr.nextElementSibling,open=row.hidden;
+          row.hidden=!open;btn.setAttribute('aria-expanded',open);tr.classList.toggle('vn-on',open);
+          if(!open||row.firstElementChild.innerHTML)return;
+          const j=vnOf(V,g.players.filter(x=>x.team===+btn.dataset.t)[+btn.dataset.i]),put=F=>row.firstElementChild.innerHTML=vnWhy(j,F);
+          put(null);getProfil().then(put).catch(()=>{});   // poids par poste : profil.json
+        });}
         el.classList.toggle('open')};
       const h=el.querySelector('.gh');h.onclick=open;h.onkeydown=e=>{if(e.target===h&&(e.key==='Enter'||e.key===' ')){e.preventDefault();open()}};
     });
-  };draw();
-  const id=decodeURIComponent(location.hash.slice(1)),el=id&&document.getElementById(id);
-  if(el){el.querySelector('.gh').click();el.scrollIntoView()}
+  };
+  const go=()=>{draw();const id=decodeURIComponent(location.hash.slice(1)),el=id&&document.getElementById(id);
+    if(el){el.querySelector('.gh').click();el.scrollIntoView()}};
+  getJson('notes/equipe.json').then(x=>{VE=x}).catch(e=>console.error(e)).finally(go);
 }
 
 // Visualiseur de parties : replay/index.html (viewer porté de visu_lol) dans une iframe, données /replay_api
 function replayPage(D){
-  const G=D.games.filter(g=>g.replay);
-  if(!G.length){app.innerHTML='<h1>Replay</h1><p class="empty">Aucune partie avec timeline dans games/. Télécharge-en avec download.py.</p>';return}
-  const nm=c=>esc(NAMES[c]||c);
-  const label=g=>{const t=ours(g,''),us=g.players.filter(p=>p.team===t),op=g.players.filter(p=>p.team!==t);
-    return dt(g.date)+' · '+qn(g)+' · '+(won(g,'')?'Victoire':'Défaite')+' · '+mmss(g.dur)+' · '+us.map(p=>nm(p.champ)).join(', ')+' vs '+op.map(p=>nm(p.champ)).join(', ')};
-  const cur=()=>{const id=decodeURIComponent(location.hash.slice(1).split('&')[0]);return G.find(g=>g.id===id)||G[0]};
-  let g=cur();
-  app.innerHTML='<h1>Replay</h1><div class="bar"><label>Partie <select id="rg">'+G.map(x=>'<option value="'+esc(x.id)+'">'+label(x)+'</option>').join('')+'</select></label><span id="rl"></span></div>'+
-    '<iframe class="replay" id="rf" title="Replay de la partie" allow="fullscreen"></iframe>'+
+  const G=D.games.filter(g=>g.replay),nm=c=>esc(NAMES[c]||c);
+  const mine=new Set((D.tracked||[]).map(l=>l.split('#')[0].toLowerCase()));
+  rcIndex().then(X=>{
+  // parties : visualiseur minute par minute (dossier games/) et/ou récap tiré du replay du client (rc/)
+  const by={};G.forEach(g=>by[g.id]={id:g.id,tl:g,date:+new Date(g.date)});
+  ((X&&X.games)||[]).forEach(r=>{const id='EUW1_'+r.id;(by[id]??={id,date:+new Date(r.date)}).rc=r});
+  const L=Object.values(by).sort((a,b)=>b.date-a.date);
+  if(!L.length){app.innerHTML='<h1>Replay</h1><p class="empty">Aucune partie rejouable pour le moment.</p>';return}
+  const label=e=>{if(e.tl){const g=e.tl,t=ours(g,''),us=g.players.filter(p=>p.team===t),op=g.players.filter(p=>p.team!==t);
+      return dt(g.date)+' · '+qn(g)+' · '+(won(g,'')?'Victoire':'Défaite')+' · '+mmss(g.dur)+' · '+us.map(p=>nm(p.champ)).join(', ')+' vs '+op.map(p=>nm(p.champ)).join(', ')}
+    const r=e.rc,me=r.players.find(p=>mine.has(p.name.toLowerCase()))||r.players[0],us=r.players.filter(p=>p.team===me.team),op=r.players.filter(p=>p.team!==me.team);
+    return dt(r.date)+' · '+(QN[r.queue]||r.queue)+' · '+(me.win?'Victoire':'Défaite')+' · '+mmss(r.length)+' · '+us.map(p=>rcChamp(p.champ)).join(', ')+' vs '+op.map(p=>rcChamp(p.champ)).join(', ')};
+  const cur=()=>{const id=decodeURIComponent(location.hash.slice(1).split('&')[0]);return L.find(e=>e.id===id)||L.find(e=>e.tl)||L[0]};
+  let e=cur();
+  // liste : seulement les parties du dossier (page Historique) ; une partie « récap seul » (SoloQ / Flex, ouverte depuis
+  // un lien du profil joueur) n'y apparaît que lorsqu'elle est affichée
+  const opts=()=>L.filter(x=>x.tl||x===e).map(x=>'<option value="'+esc(x.id)+'">'+label(x)+(x.tl?'':' (récap seul)')+'</option>').join('');
+  app.innerHTML='<h1>Replay</h1><div class="bar"><label>Partie <select id="rg"></select></label><span id="rl"></span></div>'+
+    '<div id="rtl"><iframe class="replay" id="rf" title="Replay de la partie" allow="fullscreen"></iframe>'+
     '<p class="legend">Raccourcis (clique d’abord sur le replay) : <b>Espace</b> lecture / pause · <b>← →</b> ±15 s · <b>Début / Fin</b> · <b>1…6</b> vitesse 1× à 80×. '+
-    'Positions interpolées entre les relevés de la timeline (une par minute), retours à la base déduits des achats.</p>';
+    'Positions interpolées entre les relevés de la timeline (une par minute), retours à la base déduits des achats.</p></div><div id="rtn"></div>'+
+    '<section id="rcsec"><h2>Récap de la partie</h2><div class="bar"><label>Vu par <select id="rcpl"></select></label><span class="legend">Tiré du replay du client : positions à la seconde près.</span></div><div id="rcr"></div></section>';
   const sel=$('#rg'),fr=$('#rf');
   const show=hash=>{
-    g=G.find(x=>x.id===hash.split('&')[0])||g;sel.value=g.id;
-    const t=ours(g,'');
-    $('#rl').innerHTML='<span class="side '+(t===100?'b':'r')+'">'+(t===100?'Blue':'Red')+' side</span> <b class="'+(won(g,'')?'win':'loss')+'">'+(won(g,'')?'Victoire':'Défaite')+'</b> · <a class="ext" href="./#'+esc(g.id)+'">Stats de la partie ↗</a>';
-    fr.src='replay/index.html#'+hash};
-  const h0=location.hash.slice(1);show(h0&&h0.split('&')[0]===g.id?h0:g.id);
+    e=L.find(x=>x.id===hash.split('&')[0])||e;sel.innerHTML=opts();sel.value=e.id;
+    if(e.tl){const g=e.tl,t=ours(g,'');
+      $('#rl').innerHTML='<span class="side '+(t===100?'b':'r')+'">'+(t===100?'Blue':'Red')+' side</span> <b class="'+(won(g,'')?'win':'loss')+'">'+(won(g,'')?'Victoire':'Défaite')+'</b> · <a class="ext" href="./#'+esc(g.id)+'">Stats de la partie ↗</a>';
+      $('#rtl').hidden=false;$('#rtn').innerHTML='';if(!fr.src.endsWith('#'+hash))fr.src='replay/index.html#'+hash}
+    else{const r=e.rc,me=r.players.find(p=>mine.has(p.name.toLowerCase()))||r.players[0];
+      $('#rl').innerHTML='<span class="side '+(me.team===100?'b':'r')+'">'+(me.team===100?'Blue':'Red')+' side</span> <b class="'+(me.win?'win':'loss')+'">'+(me.win?'Victoire':'Défaite')+'</b>';
+      $('#rtl').hidden=true;fr.removeAttribute('src');$('#rtn').innerHTML='<p class="legend">Pas de replay minute par minute pour cette partie : récap seul.</p>'}
+    const sec=$('#rcsec');sec.hidden=!e.rc;
+    if(e.rc){const ps=e.rc.players.filter(p=>mine.has(p.name.toLowerCase())),pl=$('#rcpl'),keep=pl.value;
+      pl.innerHTML=(ps.length?ps:e.rc.players).map(p=>'<option value="'+esc(p.name)+'">'+esc(p.name)+' · '+rcChamp(p.champ)+'</option>').join('');
+      if([...pl.options].some(o=>o.value===keep))pl.value=keep;
+      const go=()=>rcRecap($('#rcr'),e.rc.id,pl.value);pl.onchange=go;go()}};
+  const h0=location.hash.slice(1);show(h0&&h0.split('&')[0]===e.id?h0:e.id);
   sel.onchange=()=>{history.replaceState(null,'','#'+sel.value);show(sel.value)};
-  addEventListener('hashchange',()=>show(location.hash.slice(1)||G[0].id));
+  addEventListener('hashchange',()=>show(location.hash.slice(1)||(L.find(x=>x.tl)||L[0]).id));
   fr.onload=()=>fr.focus();
+  })
 }
 
 // Tableau de champions triable (clic sur un en-tête). st = {key,dir} conservé entre les rendus
@@ -285,16 +336,18 @@ function dpmTile(N){
   return '<div class="st" title="Moyenne des notes DPM.LOL de ses parties SoloQ / Flex notées à ce rôle"><small>Note DPM</small><b style="color:'+dpmc(avg)+'">'+num(avg)+'</b><small>'+N.length+' partie'+(N.length>1?'s':'')+' · '+cnt('MVP')+' MVP · '+cnt('ACE')+' ACE</small></div>';
 }
 // un champion par ligne, sur les parties notées (k = nom du champ de la note)
-function champNotes(host,N,k){
+// k15 : Vanilla, moyennes avant et après 15 min à la place de la note max et min
+function champNotes(host,N,k,k15){
   const m={};N.forEach(r=>(m[r.champ]??=[]).push(r));
   const C=Object.entries(m).map(([c,x])=>{const sc=x.map(r=>r[k]),t=k=>x.reduce((a,r)=>a+r[k],0);
     return {c,n:x.length,wr:100*x.filter(r=>r.win).length/x.length,kda:(t('k')+t('a'))/Math.max(1,t('d')),
-      avg:sc.reduce((a,b)=>a+b,0)/sc.length,max:Math.max(...sc),min:Math.min(...sc)}});
-  ctable(host,C,{key:'n',dir:-1},[['n','Parties',0],['wr','Victoires %',0],['kda','KDA moyen',2],['avg','Note moyenne',0],['max','Note max',0],['min','Note min',0]]);
+      avg:sc.reduce((a,b)=>a+b,0)/sc.length,max:Math.max(...sc),min:Math.min(...sc),...k15&&{avant:vnMean(x,'vn_15'),apres:vnMean(x,'vn_apres')}}});
+  ctable(host,C,{key:'n',dir:-1},[['n','Parties',0],['wr','Victoires %',0],['kda','KDA moyen',2],['avg','Note moyenne',0],
+    ...k15?[['avant','Avant 15 min',0],['apres','Après 15 min',0]]:[['max','Note max',0],['min','Note min',0]]]);
 }
 function dpmNotes(host,N,p,role,qOf){
   if(!host)return;
-  if(!N.length){host.innerHTML='<p class="empty">Aucune partie SoloQ / Flex notée par dpm.lol en '+roleName(role)+' pour l’instant. Pour en ajouter : favori « Notes DPM » sur la page du joueur sur dpm.lol, puis <code>python dpm_notes.py</code> (mode d’emploi : <code>dpm_bouton.html</code>).</p>';return}
+  if(!N.length){host.innerHTML='<p class="empty">Aucune partie SoloQ / Flex notée par dpm.lol en '+roleName(role)+' pour l’instant.</p>';return}
   // en haut : un champion par ligne (sur les parties notées) ; en dessous : la liste des parties
   host.innerHTML='<section class="dpmn"><h2>Par champion <small>parties notées par dpm.lol en '+roleName(role)+'</small></h2><div class="dpm-champs"></div></section><div class="dpm-games"></div>';
   champNotes(host.querySelector('.dpm-champs'),N,'dpm_score');
@@ -311,7 +364,7 @@ function dpmNotes(host,N,p,role,qOf){
         '<td>'+(r.dpm_place==='MVP'||r.dpm_place==='ACE'?'<span class="dpm-tag">'+r.dpm_place+'</span>':dpmPlace(r.dpm_place))+'</td></tr>').join('')+
       '</tbody></table></div>'+
       (N.length>15?'<p><button class="dpm-more">'+(all?'Voir moins':'Voir les '+N.length+' parties')+'</button></p>':'')+
-      '<p class="legend">Note sur 100 donnée par dpm.lol à chaque partie, et place parmi les 10 joueurs (MVP : meilleur de l’équipe gagnante, ACE : meilleur de l’équipe perdante). Notes récupérées avec le favori « Notes DPM » puis <code>python dpm_notes.py</code>.</p></section>';
+      '<p class="legend">Note sur 100 donnée par dpm.lol à chaque partie, et place parmi les 10 joueurs (MVP : meilleur de l’équipe gagnante, ACE : meilleur de l’équipe perdante).</p></section>';
     const b=box.querySelector('.dpm-more');if(b)b.onclick=()=>{all=!all;draw()};
   };draw();
 }
@@ -324,10 +377,12 @@ let VNIDX=null;const VNGAME={};  // chargés une seule fois : index.json au prem
 const getJson=u=>fetch(u).then(r=>{if(!r.ok)throw Error(u+' : '+r.status);return r.json()});
 const vnIndex=()=>VNIDX??=getJson('notes/index.json').catch(e=>{VNIDX=null;throw e});
 const vnGame=id=>VNGAME[id]??=getJson('notes/parties/'+encodeURIComponent(id)+'.json').catch(e=>{delete VNGAME[id];throw e});
-const VNK=['vn','vn_rel','vn_15','vn_apres','vn_place'];  // ordre des valeurs de index.json
-// notes centrées sur 50. Une partie : une couleur par quart. Une moyenne varie bien moins (écart type de 8 à 10 points entre joueurs) : seuils resserrés
-const vnColor=(v,hi,lo)=>{v=Math.round(v);return v>=hi?'var(--win)':v>=50?'var(--blue)':v>=lo?'var(--gold)':'var(--red)'};
-const vnc=v=>v==null?'var(--mute)':vnColor(v,75,25),vnAvgC=v=>v==null?'var(--mute)':vnColor(v,56,44);
+// ordre des valeurs de index.json. La note affichée (vn) est la note v3 ; avant / après 15 min restent ceux de l'ancienne note
+const VNK=['old_vn','old_rel','vn_15','vn_apres','old_place','vn','vn_rel','vn_place','v3_axes','vn_mvp'];
+// notes affichées = 100 × (percentile / 100) ^ 0,72 (notes_site.py, shown) : 61 = attendu. Mêmes seuils que la note DPM (dpmc),
+// pour une partie comme pour une moyenne : vert dès 70 (devant 61 % des parties comparables), rouge sous 40 (les 28 % les plus basses)
+const vnColor=v=>{v=Math.round(v);return v>=70?'var(--win)':v>=55?'var(--blue)':v>=40?'var(--gold)':'var(--red)'};
+const vnc=v=>v==null?'var(--mute)':vnColor(v),vnAvgC=vnc;
 const vnRelC=v=>Math.abs(v||0)<.5?'var(--mute)':v>0?'var(--win)':'var(--red)';
 const vnRel=v=>v==null?'–':(Math.abs(v)<.5?'':v>0?'+':'−')+Math.round(Math.abs(v));
 const vnBadge=v=>v==null?'–':'<b class="dpm-score" style="--c:'+vnc(v)+'">'+num(v)+'</b>';
@@ -335,18 +390,18 @@ const vnPlace=n=>n===1?'<span class="dpm-tag" title="Meilleur joueur de la parti
 const vnMean=(N,k)=>{const v=N.map(r=>r[k]).filter(x=>x!=null);return v.length?v.reduce((a,b)=>a+b,0)/v.length:null};
 const plural=(n,w)=>n+' '+w.split(' ').map(x=>x+(n>1?'s':'')).join(' ');
 function vnTile(N){
-  const avg=vnMean(N,'vn');
-  return '<div class="st" title="Moyenne de la Note Vanilla de ses parties SoloQ / Flex notées à ce rôle (50 = attendu)"><small>Note Vanilla</small><b style="color:'+vnAvgC(avg)+'">'+num(avg)+'</b><small>'+(N.length?plural(N.length,'partie notée'):'aucune partie notée')+'</small></div>';
+  const avg=vnMean(N,'vn'),cnt=t=>N.filter(r=>r.vn_mvp===t).length;
+  return '<div class="st" title="Moyenne de la Note Vanilla de ses parties SoloQ / Flex notées à ce rôle (61 = attendu). MVP : meilleure note de l’équipe gagnante, ACE : de l’équipe perdante."><small>Note Vanilla</small><b style="color:'+vnAvgC(avg)+'">'+num(avg)+'</b><small>'+(N.length?plural(N.length,'partie')+' · '+cnt('MVP')+' MVP · '+cnt('ACE')+' ACE':'aucune partie notée')+'</small></div>';
 }
 // les 10 joueurs d'une partie ; site/notes/parties/ les range déjà par équipe, de Top à Support
 function vnDetail(g,p){
   return '<table class="vn-ten"><thead><tr><th>Joueur</th><th>K / D / A</th><th>Avant 15</th><th>Après 15</th><th>Note</th><th>Rel<span class="vn-l">ative</span></th><th>Place</th></tr></thead>'+[100,200].map(t=>{
     const T=g.joueurs.filter(j=>j.team===t);
     return '<tbody><tr class="vn-team"><th colspan="7" scope="rowgroup"><b style="color:var(--'+(t===100?'blue':'red')+')">'+(t===100?'Blue side':'Red side')+'</b> · <span class="'+(T[0].win?'win':'loss')+'">'+(T[0].win?'Victoire':'Défaite')+'</span></th></tr>'+
-    T.map(j=>'<tr class="'+(j.nom===p?'tr':'')+(j.place===1?' vn-best':'')+'"><td><span class="cell">'+img(j.champ,28)+'<span class="vn-who"><span>'+(j.nom?who(j.nom):'–')+'</span><small>'+cname(j.champ)+' · '+roleName(j.pos)+'</small></span></span></td>'+
-      '<td>'+j.k+' / '+j.d+' / '+j.a+'</td><td>'+num(j.note_15)+'</td><td>'+num(j.note_apres_15)+'</td><td>'+vnBadge(j.note)+'</td>'+
-      '<td style="color:'+vnRelC(j.note_relative)+'">'+vnRel(j.note_relative)+'</td><td>'+vnPlace(j.place)+'</td></tr>').join('')+'</tbody>'}).join('')+
-    '</table><p class="legend">Partie de '+mmss(g.duree_s)+'. Ligne surlignée : '+esc(p.split('#')[0])+'. Cadre doré : meilleur joueur de la partie.'+(g.joueurs.some(j=>j.note_apres_15==null)?' Moins de 18 min : pas de note après 15 min.':'')+'</p>';
+    T.map(j=>'<tr class="'+(j.nom===p?'tr':'')+(j.place_v3===1?' vn-best':'')+'"><td><span class="cell">'+img(j.champ,28)+'<span class="vn-who"><span>'+(j.nom?who(j.nom):'–')+'</span><small>'+cname(j.champ)+' · '+roleName(j.pos)+'</small></span></span></td>'+
+      '<td>'+j.k+' / '+j.d+' / '+j.a+'</td><td>'+num(j.note_15)+'</td><td>'+num(j.note_apres_15)+'</td><td>'+vnBadge(j.note_v3)+'</td>'+
+      '<td style="color:'+vnRelC(j.note_v3_relative)+'">'+vnRel(j.note_v3_relative)+'</td><td>'+vnPlace(j.place_v3)+'</td></tr>').join('')+'</tbody>'}).join('')+
+    '</table>'+(window.heimerBtn?heimerBtn(g.joueurs.find(j=>j.nom===p)):'')+'<p class="legend">Partie de '+mmss(g.duree_s)+'. Ligne surlignée : '+esc(p.split('#')[0])+'. Cadre doré : meilleur joueur de la partie.'+(g.joueurs.some(j=>j.note_apres_15==null)?' Moins de 18 min : pas de note après 15 min.':'')+'</p>';
 }
 // A = toutes ses parties SoloQ / Flex au rôle, la plus récente d'abord ; N = celles qui ont une note
 function vnNotes(host,A,N,idx,p,role,qOf){
@@ -356,7 +411,7 @@ function vnNotes(host,A,N,idx,p,role,qOf){
     card('Note globale','vn','Toute la partie')+card('Note relative','vn_rel','Note globale moins la moyenne de ses 4 alliés',1)+
     card('Avant 15 min','vn_15','Les 15 premières minutes')+card('Après 15 min','vn_apres','Ce qu’il fait ensuite, vu sa situation à 15 min')+'</div></section>'+
     (N.length?'<section class="dpmn"><h2>Par champion <small>parties notées en '+roleName(role)+'</small></h2><div class="vn-champs"></div></section>':'')+'<div class="vn-games"></div>';
-  if(N.length)champNotes(host.querySelector('.vn-champs'),N,'vn');
+  if(N.length)champNotes(host.querySelector('.vn-champs'),N,'vn',1);
   const box=host.querySelector('.vn-games');
   let all=false;
   const draw=()=>{
@@ -372,8 +427,8 @@ function vnNotes(host,A,N,idx,p,role,qOf){
         (ok?'<tr class="vn-det" id="vn'+i+'" hidden><td colspan="8"></td></tr>':'')}).join('')+
       '</tbody></table></div>'+
       (A.length>15?'<p><button class="dpm-more">'+(all?'Voir moins':'Voir les '+A.length+' parties')+'</button></p>':'')+
-      '<p class="legend">Notes sur 100, où 50 = ce qu’on attend de ce champion, à ce poste, dans cette situation. <b>Note</b> : toute la partie. <b>Relative</b> : la note moins la moyenne de ses 4 alliés. <b>Avant 15</b> : les 15 premières minutes. <b>Après 15</b> : la suite, vu sa situation à 15 min (« – » si la partie dure moins de 18 min). <b>Place</b> : rang parmi les 10 joueurs.<br>'+
-      'Une partie : vert dès 75, bleu dès 50, or dès 25, rouge en dessous. Une moyenne : vert dès 56, bleu dès 50, or dès 44, rouge en dessous. Attentes mesurées sur le patch '+esc(idx.modele)+' : notes moins précises sur les autres patchs.</p></section>';
+      '<p class="legend">Notes sur 100, où 61 = ce qu’on attend de ce champion, à ce poste, dans cette situation (joueurs Émeraude+) ; 50 = mieux que 38 % des parties comparables, 90 = mieux que 86 %. <b>Note</b> : toute la partie (Note Vanilla). <b>Relative</b> : la note moins la moyenne de ses 4 alliés. <b>Avant 15</b> : les 15 premières minutes. <b>Après 15</b> : la suite, vu sa situation à 15 min (« – » si la partie dure moins de 18 min). <b>Place</b> : rang parmi les 10 joueurs selon la Note.<br>'+
+      'Couleurs, comme pour la note DPM : vert dès 70, bleu dès 55, or dès 40, rouge en dessous. Attentes mesurées sur le patch '+esc(idx.modele)+' : notes moins précises sur les autres patchs.</p></section>';
     box.querySelectorAll('tr[data-i]').forEach(tr=>tr.onclick=()=>{
       const b=tr.querySelector('button'),det=tr.nextElementSibling,cell=det.firstElementChild,open=det.hidden,id=L[tr.dataset.i].game;
       det.hidden=!open;b.setAttribute('aria-expanded',open);tr.classList.toggle('open',open);
@@ -399,13 +454,13 @@ function noteSwitch(D,p,role,DN,qOf){
       // la tuile DPM reste dessous, invisible : même largeur dans les deux modes, le switch ne bouge pas
       tile.innerHTML='<div class="ntwo">'+vnTile(N)+dpmTile(DN)+'</div>';vnNotes(host,all,N,idx,p,role,qOf);
     }).catch(e=>{console.error(e);if(noteMode()!=='vanilla')return;
-      tile.innerHTML=vnTile([]);host.innerHTML='<p class="empty">Notes Vanilla indisponibles. Pour les générer : <code>python notes_site.py</code>.</p>'});
+      tile.innerHTML=vnTile([]);host.innerHTML='<p class="empty">Notes Vanilla momentanément indisponibles.</p>'});
   };
   sw.querySelectorAll('button').forEach(b=>b.onclick=()=>{saveNoteMode(b.dataset.n);draw()});
   draw();
 }
 
-const TEAM={name:'Vanilla Gaming',logo:'assets/vanilla.png'};
+const TEAM={name:'Vanilla Gaming',logo:'assets/vanilla.webp'};
 const FR='<svg viewBox="0 0 3 2" width="22" height="15" style="border-radius:2px;vertical-align:middle"><rect width="1" height="2" fill="#0055a4"/><rect x="1" width="1" height="2" fill="#fff"/><rect x="2" width="1" height="2" fill="#ef4135"/></svg>';
 
 const EM_BADGES = {
@@ -530,7 +585,7 @@ function player(D){
   document.querySelectorAll('.splash').forEach(e=>e.remove());
   if(fav)document.body.insertAdjacentHTML('beforeend','<div class="splash"><img src="https://ddragon.leagueoflegends.com/cdn/img/champion/splash/'+encodeURIComponent(champId(fav))+'_0.jpg" alt="" onerror="this.parentNode.remove()"></div>');
   app.innerHTML='<p><a class="ext" href="players">← Joueurs</a></p>'+
-  '<section class="hero"><div class="pic"><img class="ph" src="assets/players/'+encodeURIComponent(name)+'.png" alt="" onerror="this.onerror=null;this.src=\'assets/player.svg\'"><img class="tl" src="'+TEAM.logo+'" alt="'+TEAM.name+'"></div>'+
+  '<section class="hero"><div class="pic"><img class="ph" src="assets/players/'+encodeURIComponent(name)+'.webp" alt="" onerror="this.onerror=null;this.src=\'assets/player.svg\'"><img class="tl" src="'+TEAM.logo+'" alt="'+TEAM.name+'"></div>'+
   '<div class="hi"><div class="meta">'+(last?'<b>'+last.getFullYear()+'</b>':'')+'<span>'+roleName(role)+'</span><span><img src="'+TEAM.logo+'" alt=""><b>'+TEAM.name+'</b></span><span>'+FR+' France</span></div>'+
   '<h1>'+esc(name)+'</h1><p>'+(fromRanked
     ?'Aucune partie avec '+TEAM.name+' pour l’instant · stats SoloQ / Flex de la saison ('+B.length+' parties)'
@@ -540,7 +595,7 @@ function player(D){
   '<div class="stats"><div class="st"><small>'+(fromRanked?'Parties classées':'Parties')+'</small><b>'+B.length+'</b><small>'+w+' V · '+(B.length-w)+' D</small></div>'+
   '<div class="st"><small>Victoires</small><b>'+num(o.wr)+' %</b><small>'+w+' sur '+B.length+'</small></div>'+
   '<div class="st"><small>KDA</small><b>'+num(o.kda,2)+'</b><small>'+av('k')+' / '+av('d')+' / '+av('a')+'</small></div><div id="ntile"></div></div></div></section>'+
-  '<nav class="ptabs" role="tablist"><button role="tab" data-t="data">Statistiques</button><button role="tab" data-t="hist">Historique</button><button role="tab" data-t="pool">Champion pool</button><button role="tab" data-t="build">Construire mon pool</button></nav>'+
+  '<nav class="ptabs" role="tablist"><button role="tab" data-t="data">Statistiques</button><button role="tab" data-t="rc">Replays</button><button role="tab" data-t="hist">Historique</button><button role="tab" data-t="pool">Champion pool</button><button role="tab" data-t="build">Construire mon pool</button><button role="tab" data-t="bilan">Bilan</button></nav>'+
   '<div class="tabp" data-t="data">'+
   emeraldBadges(D,p,role,R)+
   playerRecords(D,B,p,qOf)+
@@ -548,17 +603,21 @@ function player(D){
   '<p class="legend">Stats de '+esc(name)+' uniquement en '+roleName(role)+(fromRanked?', sur ses parties SoloQ et Flex de la saison (aucune partie dans le dossier)':'')+'. Clique sur un en-tête pour trier. Couleurs comparées entre ses champions.</p></div>'+
   '<div class="tabp" data-t="hist"><div id="dpmn"></div></div>'+
   '<div class="tabp" data-t="pool">'+championPool(D,p,role)+'</div>'+
-  '<div class="tabp" data-t="build"><div id="build"></div></div>';
+  '<div class="tabp" data-t="build"><div id="build"></div></div>'+
+  '<div class="tabp" data-t="bilan"><div id="bilan"></div></div>'+
+  '<div class="tabp" data-t="rc"><div id="rctab"></div></div>';
   // construction guidée : calculée côté serveur, chargée seulement à la première ouverture de l'onglet
-  let built=false;
+  let built=false,bilan=false,rc=false;
   const tab=t=>{app.querySelectorAll('.ptabs button').forEach(b=>{const on=b.dataset.t===t;b.classList.toggle('on',on);b.setAttribute('aria-selected',on)});
     app.querySelectorAll('.tabp').forEach(x=>x.hidden=x.dataset.t!==t);
-    if(t==='build'&&!built){built=true;poolBuilder($('#build'),D,p,role)}};
-  app.querySelectorAll('.ptabs button').forEach(b=>b.onclick=()=>{tab(b.dataset.t);location.hash=b.dataset.t==='data'?'stats':b.dataset.t});
-  tab({'#pool':'pool','#build':'build','#hist':'hist'}[location.hash]||'data');
+    if(t==='build'&&!built){built=true;poolBuilder($('#build'),D,p,role)}
+    if(t==='bilan'&&!bilan){bilan=true;bilanTab($('#bilan'),D,p,role)}
+    if(t==='rc'&&!rc){rc=true;replaysTab($('#rctab'),p,role)}};
+  app.querySelectorAll('.ptabs button').forEach(b=>b.onclick=()=>{tab(b.dataset.t);location.hash=b.dataset.t==='data'?'stats':b.dataset.t==='rc'?'replays':b.dataset.t});
+  tab({'#pool':'pool','#build':'build','#hist':'hist','#bilan':'bilan','#replays':'rc'}[location.hash]||'data');
   ctable($('#ct'),L,{key:'n',dir:-1},cols);
   noteSwitch(D,p,role,DN,qOf);
-  chartBlock($('#radar'),D,p,role,'Radar',radarRender(D,p,role));
+  profileBlock($('#radar'),D,p,role);
   chartBlock($('#scatter'),D,p,role,'Champions : winrate et écart d’or @15',scatterRender(p,role));
   adviceBlock($('#advice'),D,p,role);
   blindChart($('#blind'),D,p,role);
@@ -789,7 +848,7 @@ function adviceBlock(host,D,p,role){
     // scaling : winrate par durée de partie de chaque champion du pool, face à la moyenne du rôle
     const SCOL=['--sc1','--sc2','--sc3','--sc4','--sc5','--sc6'];
     const scaling=(pool,S)=>{
-      if(!S||!S.role||!S.role.length)return '<p class="legend">Courbes de scaling indisponibles (données du patch absentes ou serveur à redémarrer).</p>';
+      if(!S||!S.role||!S.role.length)return '<p class="legend">Courbes de scaling momentanément indisponibles.</p>';
       const B=S.role.map(b=>b.game_length),RA=S.role.map(b=>b.winrate);
       const ser=pool.champs.map((c,k)=>({c,col:'var('+SCOL[k%SCOL.length]+')',v:S.champs[c]?B.map(g=>(S.champs[c].find(x=>x.game_length===g)||{}).winrate??null):null})).filter(o=>o.v);
       if(!ser.length)return '<p class="legend">Aucun champion du pool dans les données du patch '+esc(S.patch||'')+'.</p>';
@@ -871,11 +930,11 @@ function adviceBlock(host,D,p,role){
         'Bans (adversaires de la même lane) : d’abord jusqu’à 3 counters du blind pick (Δ2 ≤ −1 pt contre lui, classés par pick rate × Δ2), puis les counters globaux (pick rate × couverture négative du pool) ; « Actuel » = pool détecté (champion pool classique ci-dessus), montré pour comparaison, pas comme un conseil.</p></section>';
       fillScaling(host.querySelector('.sc-host'),pool);
       const fillSyn=()=>{const T=RD.syn&&RD.syn[synLane];
-        host.querySelector('.syn-host').innerHTML=T?graph(pool,T,true):'<p class="legend">Synergies indisponibles : relance python pool_advice.py puis redémarre python serve.py.</p>';
+        host.querySelector('.syn-host').innerHTML=T?graph(pool,T,true):'<p class="legend">Synergies momentanément indisponibles.</p>';
         host.querySelectorAll('[data-syn]').forEach(b=>b.classList.toggle('on',b.dataset.syn===synLane))};
       fillSyn();
       const fillMu=()=>{const T=muLane===myLane?RD:RD.mu&&RD.mu[muLane];
-        host.querySelector('.mu-host').innerHTML=T?graph(pool,T):'<p class="legend">Matchups hors lane indisponibles : relance python pool_advice.py puis redémarre python serve.py.</p>';
+        host.querySelector('.mu-host').innerHTML=T?graph(pool,T):'<p class="legend">Matchups hors lane momentanément indisponibles.</p>';
         host.querySelectorAll('[data-mu]').forEach(b=>b.classList.toggle('on',b.dataset.mu===muLane))};
       fillMu();
       host.querySelectorAll('[data-mu]').forEach(b=>b.onclick=()=>{muLane=b.dataset.mu;fillMu()});
@@ -928,7 +987,7 @@ function adviceBlock(host,D,p,role){
         busy=true;err='';draw();
         try{
           const r=await fetch('pool_advice_api?p='+encodeURIComponent(p)+'&r='+encodeURIComponent(role)+'&ban='+encodeURIComponent(ban.join(','))+'&lock='+encodeURIComponent(lock.join(','))+'&bm='+encodeURIComponent(bm));
-          if(r.status===404)throw new Error('le serveur ne connaît pas encore /pool_advice_api, redémarre python serve.py');
+          if(r.status===404)throw new Error('service momentanément indisponible');
           const j=await r.json().catch(()=>{throw new Error('réponse invalide du serveur ('+r.status+')')});if(!r.ok||j.error)throw new Error(j.error||r.status);
           if(!j.pools.length)throw new Error('aucun pool possible : il faut au moins un blind pick (chance d’être contré < '+num(100*A.params.blind_max_p)+' %) parmi les places libres ou les lockés');
           P=j;RD=j.role;appBan=[...ban];appLock=[...lock];appBm=bm;setMust();sel=sel0();
@@ -975,7 +1034,7 @@ function poolBuilder(host,D,p,role){
     const q=new URLSearchParams({p,r:role,size:S.size,bm:S.bm,ex:S.ex.join(','),...extra});
     if(S.off)q.set('off',S.off.join(','));
     const r=await fetch('pool_build_api?'+q);
-    if(r.status===404)throw new Error('le serveur ne connaît pas encore /pool_build_api, redémarre python serve.py');
+    if(r.status===404)throw new Error('service momentanément indisponible');
     const j=await r.json().catch(()=>{throw new Error('réponse invalide du serveur ('+r.status+')')});
     if(!r.ok||j.error)throw new Error(j.error||r.status);
     return j;
@@ -1159,7 +1218,9 @@ function poolBuilder(host,D,p,role){
     const gs=guide?Math.min(1.45,(W-2*M-40)/guide.w):0,HT=guide?Math.round(H+120+guide.h*gs+40):H;
     const cv=document.createElement('canvas');cv.width=W;cv.height=HT;const x=cv.getContext('2d');
     const GOLD='#d2ad5f',INK='#e8e4d8',MUTE='#8d9bb0',LINE='#26364b',PANEL='#152131',BLUE='#5b9bf0',RED='#ef6b61',WIN='#4cc58a';
-    const SANS=' Inter, system-ui, sans-serif',SERIF=' Georgia, serif';
+    const SANS=' Barlow, system-ui, sans-serif',SERIF=' Cinzel, Georgia, serif';
+    // polices du site : chargées avant de dessiner, sinon le canvas prend la police de secours
+    await Promise.all(['400 16px Barlow','600 16px Barlow','700 16px Barlow','800 16px Barlow','700 16px Cinzel'].map(f=>document.fonts.load(f).catch(()=>{})));
     const rr=(X,Y,w,h,r)=>{x.beginPath();x.moveTo(X+r,Y);x.arcTo(X+w,Y,X+w,Y+h,r);x.arcTo(X+w,Y+h,X,Y+h,r);x.arcTo(X,Y+h,X,Y,r);x.arcTo(X,Y,X+w,Y,r);x.closePath()};
     const txt=(t,X,Y,font,col,al)=>{x.font=font;x.fillStyle=col;x.textAlign=al||'left';x.fillText(t,X,Y)};
     const fit=(t,w,font)=>{x.font=font;if(x.measureText(t).width<=w)return t;while(t.length>1&&x.measureText(t+'…').width>w)t=t.slice(0,-1);return t+'…'};
@@ -1460,8 +1521,8 @@ function chartBlock(host,D,p,role,title,render){
   const avail={};SRC.forEach(([k])=>{const n=srcRows(D,p,role,k).length;avail[k]={n,ok:k==='dossier'?n>0:n>=10}});
   const draw=()=>{
     const c=src!=='dossier'&&((D.ranked||{})[p]||{})[src];
-    host.innerHTML='<div class="cblock"><div class="bar"><b>'+title+'</b>'+SRC.map(([k,l])=>'<button data-s="'+k+'" class="'+(k===src?'on':'')+'"'+(avail[k].ok?'':' disabled title="'+(k==='dossier'?'Aucune partie dans le dossier à ce rôle':'Moins de 10 parties cette saison à ce rôle (lance python ranked.py pour mettre à jour le cache)')+'"')+'>'+l+' ('+avail[k].n+')</button>').join('')+'</div><div class="cbody"></div>'+
-      (c&&c.checked?'<small>Cache mis à jour le '+new Date(c.checked*1000).toLocaleString('fr-FR',{dateStyle:'short',timeStyle:'short'})+' (python ranked.py pour actualiser).</small>':'')+'</div>';
+    host.innerHTML='<div class="cblock"><div class="bar"><b>'+title+'</b>'+SRC.map(([k,l])=>'<button data-s="'+k+'" class="'+(k===src?'on':'')+'"'+(avail[k].ok?'':' disabled title="'+(k==='dossier'?'Aucune partie dans le dossier à ce rôle':'Moins de 10 parties cette saison à ce rôle')+'"')+'>'+l+' ('+avail[k].n+')</button>').join('')+'</div><div class="cbody"></div>'+
+      (c&&c.checked?'<small>Parties mises à jour le '+new Date(c.checked*1000).toLocaleString('fr-FR',{dateStyle:'short',timeStyle:'short'})+'.</small>':'')+'</div>';
     host.querySelectorAll('button[data-s]').forEach(b=>b.onclick=()=>{src=b.dataset.s;draw()});
     render(host.querySelector('.cbody'),srcRows(D,p,role,src),src);
   };
@@ -1479,7 +1540,7 @@ function mean(R,k){
   if(k==='kda'){const t=x=>R.reduce((a,r)=>a+r[x],0);return (t('k')+t('a'))/Math.max(1,t('d'))}
   const v=R.map(r=>r[k]).filter(x=>x!=null);return v.length?v.reduce((a,b)=>a+b)/v.length:null;
 }
-// bornes du radar : benchmarks.json si présent, sinon 10e–90e percentile des parties de tous les joueurs suivis
+// échelle des badges « Profil vs Émeraude » : benchmarks.json si présent, sinon 10e–90e percentile des parties de tous les joueurs suivis
 function bounds(D,role,src,k){
   const b=BENCH[role],lbl=RLAB[k];
   if(b&&b.min&&b.max&&b.min[lbl]!=null&&b.max[lbl]!=null)return[b.min[lbl],b.max[lbl],'benchmarks'];
@@ -1490,6 +1551,7 @@ function bounds(D,role,src,k){
 
 
 
+// ancien radar : seulement pour les parties du dossier, trop peu nombreuses pour des percentiles
 function radarRender(D,p,role){
   let cmp=[];
   return (host,R,src)=>{
@@ -1522,19 +1584,148 @@ function radarRender(D,p,role){
       const nv=(v,i)=>v==null?'–':num(v,Math.abs(v)<10?2:0),rk=series.filter(x=>x.dash),mainS=series[series.length-1];
       const fall=keys.filter((_,i)=>bd[i][2]==='repli').map(k=>RLAB[k]);
       const missing=keys.filter((k,i)=>mainS.vals[i]==null).map(k=>RLAB[k]);
-      const warn=(R.length&&R.some(r=>r.fb_pct===undefined)?'<p class="warn">⚠ Les données ne contiennent pas les nouvelles stats (Vision/min, First Blood %, Dmg/gold, Damage share, Gold @15) : remplace <code>stats.py</code> puis recharge la page.</p>':'')+
-        (fall.length?'<p class="warn">⚠ Échelle de repli (min/max absents de <code>benchmarks.json</code> pour ce rôle) : '+fall.join(', ')+'.</p>':'')+
+      const warn=(R.length&&R.some(r=>r.fb_pct===undefined)?'<p class="warn">⚠ Certaines stats (Vision/min, First Blood %, Dmg/gold, Damage share, Gold @15) sont momentanément indisponibles.</p>':'')+
+        (fall.length?'<p class="warn">⚠ Échelle approximative pour ce rôle : '+fall.join(', ')+'.</p>':'')+
         (missing.length&&!(R.length&&R.some(r=>r.fb_pct===undefined))?'<p class="warn">⚠ Pas de valeur pour : '+missing.join(', ')+' (tracées à 0).</p>':'');
       const det='<details class="dtl"><summary>Détails de l’échelle du radar</summary><div class="scroll"><table><thead><tr><th>Stat</th><th>Min</th><th>Max</th><th>Source</th><th>'+esc(p.split('#')[0])+'</th>'+rk.map(x=>'<th>'+esc(x.n)+'</th>').join('')+'</tr></thead><tbody>'+
         keys.map((k,i)=>'<tr><td>'+RLAB[k]+'</td><td>'+nv(bd[i][0])+'</td><td>'+nv(bd[i][1])+'</td><td>'+bd[i][2]+'</td><td>'+nv(mainS.vals[i])+'</td>'+rk.map(x=>{const v=x.vals[i];return '<td>'+nv(v)+(v!=null&&(v<bd[i][0]||v>bd[i][1])?' ⚠':'')+'</td>'}).join('')+'</tr>').join('')+
         '</tbody></table></div><p class="legend">⚠ = la moyenne du rang sort de l’échelle min–max (point collé au centre ou au bord du radar).</p></details>';
       host.innerHTML=(others.length?'<div class="bar"><span>Comparer avec :</span>'+others.map(q=>'<button data-c="'+esc(q)+'" class="'+(cmp.includes(q)?'on':'')+'">'+esc(q.split('#')[0])+'</button>').join('')+'</div>':'')+
         '<div class="scroll"><svg class="chartsvg" viewBox="0 0 '+W+' '+H+'">'+svg+'</svg></div>'+
-        '<p class="legend">'+esc(p.split('#')[0])+' – '+roleName(role)+' : '+R.length+' partie(s). Les chiffres dorés sont ses moyennes.'+(BENCH[role]?'':' Pas de <code>site/benchmarks.json</code> pour ce rôle : l’échelle du radar vient des parties des joueurs suivis et les moyennes Emerald / Diamond / Master+ ne sont pas affichées.')+'</p>'+warn+det;
+        '<p class="legend">'+esc(p.split('#')[0])+' – '+roleName(role)+' : '+R.length+' partie(s). Les chiffres dorés sont ses moyennes.'+(BENCH[role]?'':' Pas de référence Emerald / Diamond / Master+ pour ce rôle : l’échelle du radar vient des parties des joueurs suivis.')+'</p>'+warn+det;
       host.querySelectorAll('button[data-c]').forEach(b=>b.onclick=()=>{const q=b.dataset.c;cmp=cmp.includes(q)?cmp.filter(x=>x!==q):[...cmp,q];draw()});
     };
     draw();
   };
+}
+
+// ---------- profil : radar de performance + jauges de style (site/notes/profil.json, généré par profil_site.py) ----------
+const PSRC=[['tout','SoloQ + Flex'],['soloq','SoloQ'],['flex','Flex'],['dossier','Parties du dossier']],PCMP=3;
+let PROFIL;
+const getProfil=()=>PROFIL??=getJson('notes/profil.json').catch(e=>{PROFIL=null;throw e});
+// libellé coupé en lignes courtes pour tenir à côté du radar
+const wrap=(t,n)=>t.split(' ').reduce((L,w)=>{const l=L[L.length-1];if(l&&(l+' '+w).length<=n)L[L.length-1]=l+' '+w;else L.push(w);return L},[]);
+// note v3 question par question (index.json, 9e valeur) : moyenne sur ses parties SoloQ / Flex notées à ce rôle
+const V3AX=[['combats','Combats'],['morts','Survie'],['degats','Dégâts'],['farm','Farm'],['lane','Lane'],['duels','Duels'],['vision','Vision'],
+  ['objectifs','Objectifs'],['structures','Structures'],['controle','Contrôle'],['soutien','Soutien']],V3MIN=5,V3FEW=20;
+const v3Label=(k,role)=>k==='structures'&&role==='JUNGLE'?'Monstres épiques':V3AX.find(x=>x[0]===k)[1];
+// onglet Bilan : le professeur (assistant.js) résume ses parties notées SoloQ / Flex à ce rôle
+function bilanTab(host,D,p,role){
+  if(!window.heimerBilan){host.innerHTML='<p class="empty">Bilan indisponible.</p>';return}
+  host.innerHTML='<p class="legend">Chargement…</p>';
+  Promise.all([vnIndex(),getProfil().catch(()=>null),getJson('notes/pros.json').catch(()=>null)]).then(([IDX,F,PR])=>{
+    const mine=IDX?.joueurs[p]||{},rows=[...srcRows(D,p,role,'soloq'),...srcRows(D,p,role,'flex')],seen=new Set();
+    const games=rows.filter(r=>!seen.has(r.game)&&seen.add(r.game)&&mine[r.game]).map(r=>({champ:r.champ,win:r.win,vn:mine[r.game][5],rel:mine[r.game][6],axes:mine[r.game][8]}));
+    heimerBilan(host,{nom:p,role,games,poids:F?.poids?.[role],prof:F?.joueurs?.[p]?.[role]?.tout,stats:F?.stats,qmap:F?.v3_question,
+      pros:PR?.pros?.[role],proMin:PR?.min,axes:F?.axes?.[role]});
+  }).catch(e=>{console.error(e);host.innerHTML='<p class="empty">Bilan indisponible : notes du site introuvables.</p>'});
+}
+function v3Profile(idx,D,q,role,src){
+  const mine=idx?.joueurs[q];if(!mine||src==='dossier')return null;
+  const rows=src==='tout'?[...srcRows(D,q,role,'soloq'),...srcRows(D,q,role,'flex')]:srcRows(D,q,role,src);
+  const A=[...new Set(rows.map(r=>r.game))].map(g=>mine[g]?.[8]).filter(a=>a&&Object.keys(a).length),s={};
+  V3AX.forEach(([k])=>{const v=A.map(a=>a[k]).filter(x=>x!=null);if(v.length>=V3MIN)s[k]=[v.reduce((a,b)=>a+b,0)/v.length,v.length]});
+  return Object.keys(s).length>=3?{n:A.length,s}:null;   // moins de 3 axes : pas de radar possible
+}
+function profileBlock(host,D,p,role){
+  Promise.all([getProfil(),vnIndex().catch(e=>{console.error(e);return null})]).then(([F,IDX])=>{
+    const mine=F.joueurs[p]?.[role]||{},dos=srcRows(D,p,role,'dossier'),old=radarRender(D,p,role),ax=F.axes[role],name=q=>q.split('#')[0];
+    if(!ax||!mine.tout&&!dos.length){host.innerHTML='<div class="cblock"><div class="bar"><b>Performance et style</b></div><div class="cbody"><p class="empty">Moins de 5 parties SoloQ / Flex analysées en '+roleName(role)+' cette saison : pas encore de profil.</p></div></div>';return}
+    const tracked=D.tracked.filter(q=>q!==p&&F.joueurs[q]?.[role]?.tout);
+    const col=q=>'var(--sc'+(tracked.indexOf(q)%6+1)+')';   // une couleur par joueur, quelle que soit la sélection
+    const label=k=>F.stats[k][0],val=(k,v)=>num(v,F.stats[k][2],k==='or15')+(F.stats[k][1]?(F.stats[k][1][0]==='/'?'':' ')+F.stats[k][1]:'');
+    const tip=(n,k,s)=>esc(n)+' · '+esc(label(k))+' : '+s[0]+' / 100 ('+val(k,s[1])+')';
+    // poids de chaque question dans la Note Vanilla à ce poste : au-dessus de 5 %, libellé en gras
+    const wt=q=>F.poids?.[role]?.[q],big=q=>wt(q)>5,qOf3=k=>F.v3_question?.[k];
+    const wtip=q=>wt(q)==null?'':' (poids dans la Note Vanilla à ce poste : '+num(wt(q),wt(q)>0&&wt(q)<1?1:0)+' %)';
+    let src=mine.tout?'tout':'dossier',cmp=[],pv='cat';   // pv : radar des catégories de la Note Vanilla ou de ses stats
+    const radar=(me,others,list)=>{
+      const keys=list.filter(k=>me.s[k]),N=keys.length,W=460,H=(N>8?440:400)+28*others.length,cx=230,cy=H/2,R=122;
+      const ang=i=>-Math.PI/2+2*Math.PI*i/N,pt=(i,v)=>[cx+R*v/100*Math.cos(ang(i)),cy+R*v/100*Math.sin(ang(i))];
+      const pts=f=>keys.map((k,i)=>[f(k),i]).filter(x=>x[0]!=null).map(([v,i])=>pt(i,v).map(x=>x.toFixed(1)).join(',')).join(' ');
+      let g='';
+      [25,50,75,100].forEach(f=>g+='<polygon points="'+pts(()=>f)+'" class="'+(f===50?'pf-mid':'pf-ring')+'"/>');
+      keys.forEach((k,i)=>{
+        const [x,y]=pt(i,100),[lx,ly]=pt(i,113),c=Math.cos(ang(i)),sn=Math.sin(ang(i)),L=wrap(label(k),14),V=[[me,'var(--gold)'],...others.map(o=>[o[1],o[2]])].filter(o=>o[0].s[k]),h=(L.length+V.length)*14;
+        const y0=ly+(sn<-.9?-h+14:sn>.9?10:-h/2+11);
+        const q=list===ax.v3?qOf3(k):null;
+        g+='<line x1="'+cx+'" y1="'+cy+'" x2="'+x.toFixed(1)+'" y2="'+y.toFixed(1)+'" class="pf-ring"/><text text-anchor="'+(c>.2?'start':c<-.2?'end':'middle')+'" class="pf-lab'+(q&&big(q)?' pf-big':'')+'">'+(q?'<title>'+esc(label(k))+wtip(q)+'</title>':'')+
+          L.map((l,j)=>'<tspan x="'+lx.toFixed(1)+'" y="'+(y0+j*14).toFixed(1)+'">'+esc(l)+'</tspan>').join('')+
+          V.map(([o,c],j)=>'<tspan x="'+lx.toFixed(1)+'" y="'+(y0+(L.length+j)*14).toFixed(1)+'" class="pf-val" style="fill:'+c+'"><tspan class="pf-pct">'+o.s[k][0]+'</tspan> · '+val(k,o.s[k][1])+'</tspan>').join('')+'</text>';
+      });
+      g+='<text x="'+(cx+4)+'" y="'+(cy-R/2-3)+'" class="pf-scale">50</text><polygon points="'+pts(k=>F.autres[role][k])+'" class="pf-around"/>';
+      others.concat([[p,me,'var(--gold)']]).forEach(([q,o,c])=>{
+        g+='<polygon points="'+pts(k=>o.s[k]?.[0])+'" fill="'+c+'" fill-opacity="'+(q===p?.18:.05)+'" stroke="'+c+'" stroke-width="2" stroke-linejoin="round"/>';
+        keys.forEach((k,i)=>{if(!o.s[k])return;const [x,y]=pt(i,o.s[k][0]).map(v=>v.toFixed(1));
+          g+='<g><title>'+tip(name(q),k,o.s[k])+'</title><circle cx="'+x+'" cy="'+y+'" r="12" fill="transparent"/><circle cx="'+x+'" cy="'+y+'" r="4" fill="'+c+'" stroke="var(--panel)" stroke-width="2"/></g>'});
+      });
+      return '<svg class="pf-svg" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Radar de performance de '+esc(name(p))+', valeurs dans le tableau des détails">'+g+'</svg>';
+    };
+    // radar de la note v3 : échelle fixe de 0 à 100, cercle 50 = attendu pour ce champion, à ce poste, dans cette situation
+    const radarV3=(me,others)=>{
+      const keys=V3AX.map(x=>x[0]).filter(k=>me.s[k]),N=keys.length,W=460,H=400+28*others.length,cx=230,cy=H/2,R=122,all=[[p,me,'var(--gold)'],...others];
+      const ang=i=>-Math.PI/2+2*Math.PI*i/N,pt=(i,v)=>[cx+R*v/100*Math.cos(ang(i)),cy+R*v/100*Math.sin(ang(i))];
+      const pts=f=>keys.map((k,i)=>[f(k),i]).filter(x=>x[0]!=null).map(([v,i])=>pt(i,v).map(x=>x.toFixed(1)).join(',')).join(' ');
+      const tip3=(q,k,o)=>esc(name(q))+' · '+esc(v3Label(k,role))+' : '+Math.round(o.s[k][0])+' / 100 sur '+plural(o.s[k][1],'partie');
+      let g='';
+      [25,50,75,100].forEach(f=>g+='<polygon points="'+pts(()=>f)+'" class="'+(f===50?'pf-mid':'pf-ring')+'"/>');
+      keys.forEach((k,i)=>{
+        const [x,y]=pt(i,100),[lx,ly]=pt(i,113),c=Math.cos(ang(i)),sn=Math.sin(ang(i)),L=wrap(v3Label(k,role),14),V=all.filter(o=>o[1].s[k]),h=(L.length+V.length)*14;
+        const y0=ly+(sn<-.9?-h+14:sn>.9?10:-h/2+11);
+        g+='<g class="pf-axis"><title>'+V.map(([q,o])=>tip3(q,k,o)).join('\n')+wtip(k)+'</title><line x1="'+cx+'" y1="'+cy+'" x2="'+x.toFixed(1)+'" y2="'+y.toFixed(1)+'" class="pf-ring"/>'+
+          '<line x1="'+cx+'" y1="'+cy+'" x2="'+x.toFixed(1)+'" y2="'+y.toFixed(1)+'" stroke="transparent" stroke-width="14"/><text text-anchor="'+(c>.2?'start':c<-.2?'end':'middle')+'" class="pf-lab'+(big(k)?' pf-big':'')+'">'+
+          L.map((l,j)=>'<tspan x="'+lx.toFixed(1)+'" y="'+(y0+j*14).toFixed(1)+'">'+esc(l)+'</tspan>').join('')+
+          V.map(([,o,c],j)=>'<tspan x="'+lx.toFixed(1)+'" y="'+(y0+(L.length+j)*14).toFixed(1)+'" class="pf-val" style="fill:'+c+'"><tspan class="pf-pct">'+Math.round(o.s[k][0])+'</tspan></tspan>').join('')+'</text></g>';
+      });
+      g+='<text x="'+(cx+4)+'" y="'+(cy-R/2-3)+'" class="pf-attendu">50 · attendu</text>';
+      [...others,all[0]].forEach(([q,o,c])=>{
+        g+='<polygon points="'+pts(k=>o.s[k]?.[0])+'" fill="'+c+'" fill-opacity="'+(q===p?.18:.05)+'" stroke="'+c+'" stroke-width="2" stroke-linejoin="round" pointer-events="none"/>';
+        keys.forEach((k,i)=>{if(!o.s[k])return;const [x,y]=pt(i,o.s[k][0]).map(v=>v.toFixed(1));
+          g+='<g><title>'+tip3(q,k,o)+'</title><circle cx="'+x+'" cy="'+y+'" r="12" fill="transparent"/><circle cx="'+x+'" cy="'+y+'" r="4" fill="'+c+'" stroke="var(--panel)" stroke-width="2"/></g>'});
+      });
+      return '<svg class="pf-svg" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Note Vanilla de '+esc(name(p))+' question par question : '+keys.map(k=>esc(v3Label(k,role))+' '+Math.round(me.s[k][0])).join(', ')+'">'+g+'</svg>'+
+        (me.n<V3FEW?'<p class="warn">⚠ Peu de parties : à confirmer ('+plural(me.n,'partie notée')+' en '+roleName(role)+').</p>':'');
+    };
+    const gauges=(me,others)=>ax.style.filter(k=>me.s[k]).map(k=>{
+      const [n,,,lo,hi]=F.stats[k],b=me.b?.[k],dot=(q,o,c)=>o.s[k]?'<i class="pf-dot'+(q===p?' me':'')+'" style="left:'+o.s[k][0]+'%;background:'+c+'" title="'+tip(name(q),k,o.s[k])+'"></i>':'';
+      return '<div class="pf-g"><div class="pf-gh"><span>'+esc(n)+'</span><b>'+val(k,me.s[k][1])+'</b></div><div class="pf-track">'+others.map(x=>dot(...x)).join('')+dot(p,me,'var(--gold)')+'</div>'+
+        '<div class="pf-poles"><span>'+(b?'<b title="1 % des joueurs Émeraude+ les plus bas, sur ses champions">'+val(k,b[0])+'</b> · ':'')+esc(lo)+'</span>'+
+        '<span>'+esc(hi)+(b?' · <b title="1 % des joueurs Émeraude+ les plus hauts, sur ses champions">'+val(k,b[1])+'</b>':'')+'</span></div></div>'}).join('');
+    const top=()=>'<div class="bar"><b>Performance et style</b>'+PSRC.map(([k,l])=>{const d=k==='dossier',ok=d?dos.length:mine[k];
+      return '<button data-s="'+k+'" class="'+(k===src?'on':'')+'"'+(ok?'':' disabled title="'+(d?'Aucune partie dans le dossier à ce rôle':'Moins de 5 parties analysées à ce rôle')+'"')+'>'+l+' ('+(d?dos.length:mine[k]?.n??'< 5')+')</button>'}).join('')+'</div>';
+    const bindSrc=()=>host.querySelectorAll('button[data-s]').forEach(b=>b.onclick=()=>{src=b.dataset.s;if(src!=='dossier')cmp=cmp.filter(q=>F.joueurs[q][role][src]);draw()});
+    const draw=()=>{
+      if(src==='dossier'){host.innerHTML='<div class="cblock">'+top()+'<div class="cbody"></div></div>';bindSrc();old(host.querySelector('.cbody'),dos,'dossier');return}
+      const me=mine[src],others=cmp.filter(q=>F.joueurs[q][role][src]).map(q=>[q,F.joueurs[q][role][src],col(q)]);
+      const v3=v3Profile(IDX,D,p,role,src),v3o=v3?others.map(([q,,c])=>[q,v3Profile(IDX,D,q,role,src),c]).filter(x=>x[1]):[];
+      const few=[[p,me],...others].filter(x=>x[1].n<F.ref_min),A=F.autres[role];
+      const tile=(t,v)=>'<div class="prec-card"><small>'+t+'</small><b style="color:'+vnAvgC(v)+'">'+num(v)+'</b></div>';
+      const cat=v3&&pv==='cat',list=v3?ax.v3:ax.perf;   // sans note v3 à ce rôle : ancien radar
+      const low=cat?[]:list.filter(k=>A[k]<=35&&me.s[k]).map(k=>label(k)+' ('+A[k]+')');
+      const all=[...new Set([...list,...ax.style])].filter(k=>me.s[k]);
+      const pvSw=v3?'<div class="nsw pf-sw" role="group" aria-label="Radar affiché">'+[['cat','Catégories'],['stats','Stats']].map(([k,l])=>'<button data-v="'+k+'" class="'+(pv===k?'on':'')+'" aria-pressed="'+(pv===k)+'">'+l+'</button>').join('')+'</div>':'';
+      const key=(c,t,d)=>'<span><i style="border-color:'+c+(d?';border-top-style:dashed':'')+'"></i>'+t+'</span>';
+      host.innerHTML='<div class="cblock">'+top()+
+        (tracked.length?'<div class="bar"><span>Comparer avec :</span>'+tracked.map(q=>{const off=!F.joueurs[q][role][src]||(!cmp.includes(q)&&cmp.length>=PCMP);return '<button data-c="'+esc(q)+'" class="'+(cmp.includes(q)?'on':'')+'"'+(off?' disabled title="'+(F.joueurs[q][role][src]?PCMP+' joueurs au maximum':'Moins de 5 parties analysées')+'"':'')+'>'+esc(name(q))+'</button>'}).join('')+'</div>':'')+
+        '<div class="cbody">'+(few.length?'<p class="warn pf-few">⚠ Moins de '+F.ref_min+' parties : '+few.map(([q,o])=>esc(name(q))+' ('+o.n+')').join(', ')+'. Profil encore peu fiable.</p>':'')+
+        '<div class="prec-grid pf-tiles">'+tile('Note Vanilla',me.notes[0])+tile('Avant 15 min',me.notes[1])+tile('Après 15 min',me.notes[2])+'</div>'+
+        '<div class="pf-key">'+key('var(--gold)',esc(name(p)))+others.map(x=>key(x[2],esc(name(x[0])))).join('')+(cat?'':key('var(--mute)','Autres joueurs de nos parties (radar)',1))+'</div>'+
+        '<div class="pf-cols"><section>'+pvSw+(cat
+          ?'<h3>Performance <small>catégories de la Note Vanilla</small></h3><small>D’où vient la Note Vanilla, question par question, en moyenne sur '+plural(v3.n,'partie notée')+'. Plus c’est loin du centre, mieux c’est. Cercle 50 : attendu pour ce champion, à ce poste, dans cette situation. Survie : plus c’est haut, moins il meurt.</small>'+radarV3(v3,v3o)
+          :'<h3>Performance'+(v3?' <small>stats de la Note Vanilla</small>':'')+'</h3><small>'+(v3?'Les stats qu’utilise la Note Vanilla, en percentile. ':'')+'Plus c’est loin du centre, mieux c’est. Cercle 50 : joueur moyen.</small>'+radar(me,others,list))+'</section>'+
+        '<section><h3>Style de jeu</h3><small>Ni bien ni mal. Au milieu : joueur moyen.</small>'+gauges(me,others)+'</section></div>'+
+        '<p class="legend">'+(cat?'Radar : moyennes de la Note Vanilla sur 100, un axe n’apparaît qu’à partir de '+V3MIN+' parties où la question le concerne (pas de Farm ni de Structures en support, Soutien seulement pour les champions qui soignent). Jauges et chiffres : le':'Le')+' chiffre en gras est un percentile : 70 = devant 70 % des joueurs Émeraude+ à ce poste, à champions égaux. À côté, sa vraie valeur. Pour les morts, plus le percentile est haut, moins il meurt. '+(v3&&F.poids?.[role]?'Libellés du radar en gras : ce qui pèse plus de 5 % de la Note Vanilla à ce poste (poids au survol). ':'')+'Aux bouts des jauges : la vraie valeur des 1 % de joueurs Émeraude+ les plus bas et les plus hauts, sur ses champions.'+
+        (!cat&&list.includes('soins')&&!me.s.soins?' L’axe des soins et boucliers est masqué : il joue surtout des champions qui n’en ont pas.':'')+
+        (low.length?' Le niveau et le patch comptent aussi : dans nos parties, les autres joueurs de ce poste sont eux-mêmes bas en '+low.map(esc).join(', ')+'.':'')+
+        ' Références : patchs '+F.patchs.map(esc).join(' et ')+'.</p>'+
+        '<details class="dtl"><summary>Voir les chiffres</summary><div class="scroll"><table><thead><tr><th>Stat</th><th>'+esc(name(p))+'</th>'+others.map(x=>'<th>'+esc(name(x[0]))+'</th>').join('')+'<th title="Percentile 50 des joueurs Émeraude+ à ce poste, sur les champions de '+esc(name(p))+'">Joueur moyen</th><th>Autres joueurs de nos parties</th></tr></thead><tbody>'+
+          all.map(k=>'<tr><td>'+esc(label(k))+'</td>'+[[p,me],...others].map(x=>{const o=x[1].s[k];return '<td>'+(o?o[0]+' <small class="pf-in">('+val(k,o[1])+')</small>':'–')+'</td>'}).join('')+'<td>'+(me.m?.[k]!=null?'50 <small class="pf-in">('+val(k,me.m[k])+')</small>':'–')+'</td><td>'+(A[k]??'–')+'</td></tr>').join('')+'</tbody></table></div></details></div></div>';
+      bindSrc();
+      host.querySelectorAll('button[data-v]').forEach(b=>b.onclick=()=>{pv=b.dataset.v;draw()});
+      host.querySelectorAll('button[data-c]').forEach(b=>b.onclick=()=>{const q=b.dataset.c;cmp=cmp.includes(q)?cmp.filter(x=>x!==q):[...cmp,q];draw()});
+    };
+    draw();
+  }).catch(e=>{console.error(e);host.innerHTML='<p class="empty">Profil momentanément indisponible.</p>'});
 }
 
 function scatterRender(p,role){
@@ -1617,7 +1808,7 @@ function scatterRender(p,role){
 const MLANES=['top','jungle','middle','bottom','support'];
 const META_PR=.5;   // pick rate minimum (%) d'un adversaire / allié pour le filtre « méta »
 const mApi=q=>fetch('champion_api?'+q).then(async r=>{
-  if(r.status===404)throw new Error('le serveur ne connaît pas /champion_api : redémarre python serve.py');
+  if(r.status===404)throw new Error('service momentanément indisponible');
   const j=await r.json().catch(()=>({error:'réponse invalide ('+r.status+')'}));if(!r.ok||j.error)throw new Error(j.error||r.status);return j});
 function metaChampion(){
   const q=new URLSearchParams(location.search);
@@ -1810,3 +2001,122 @@ function metaChampion(){
   };
 }
 const lname=l=>LANE_FR[l]||l;
+
+// ---------- onglet Replays : heatmaps, jungle et récaps tirés des replays du client (replays_site.py → rc/) ----------
+const RC={S:360,min:-120,mx:14870,my:14980,
+  px:x=>(x+120)/(14870+120)*360,py:y=>360-(y+120)/(14980+120)*360,
+  P:[['0-15 min',0],['15-30 min',1],['30 min +',2]],
+  camp:{Bleu:'Bleu',Gromp:'Gromp',Loups:'Loups',Raptors:'Raptors',Rouge:'Rouge',Krugs:'Krugs'}};
+const rcMap=()=>'https://ddragon.leagueoflegends.com/cdn/'+VER+'/img/map/map11.png';
+const rcChamp=c=>esc(NAMES[c]||c);
+// dessine une heatmap (cellules [x,y,n] de la grille G) sur un canvas posé sur la carte
+function rcHeat(cv,cells,G,blur=7){
+  const S=RC.S,sm=document.createElement('canvas');sm.width=sm.height=G;
+  const d=new Float32Array(G*G);cells.forEach(([x,y,n])=>d[(G-1-y)*G+x]+=n);
+  const mx=Math.max(...d,0);const c=cv.getContext('2d');c.clearRect(0,0,S,S);if(!mx)return 0;
+  const sc=sm.getContext('2d'),im=sc.createImageData(G,G);
+  d.forEach((v,i)=>{const t=Math.sqrt(v/mx);im.data[i*4]=im.data[i*4+1]=im.data[i*4+2]=Math.round(t*255);im.data[i*4+3]=255});
+  sc.putImageData(im,0,0);c.filter='blur('+blur+'px)';c.imageSmoothingEnabled=true;c.drawImage(sm,0,0,S,S);c.filter='none';
+  const o=c.getImageData(0,0,S,S),D=o.data;let top=1;for(let i=0;i<D.length;i+=4)if(D[i]>top)top=D[i];  // le flou dilue les points isolés : on renormalise
+  const ramp=[[40,90,255],[40,220,120],[255,230,40],[255,60,40]];
+  for(let i=0;i<D.length;i+=4){const t=D[i]/top;if(t<.08){D[i+3]=0;continue}
+    const f=Math.min(.999,t)*(ramp.length-1),k=Math.floor(f),u=f-k,a=ramp[k],b=ramp[k+1];
+    D[i]=a[0]+(b[0]-a[0])*u;D[i+1]=a[1]+(b[1]-a[1])*u;D[i+2]=a[2]+(b[2]-a[2])*u;D[i+3]=Math.round(Math.min(.85,t*1.3)*255)}
+  c.putImageData(o,0,0);return d.reduce((a,b)=>a+b,0)}
+const rcBox=(title,inner)=>'<figure class="rcbox"><figcaption>'+title+'</figcaption><div class="rcmap"><img src="'+rcMap()+'" alt="">'+inner+'</div></figure>';
+function replaysTab(host,p,role){
+  host.innerHTML='<p class="empty">Chargement…</p>';
+  rcIndex().then(X=>{
+    const E=X&&X.players[p]&&X.players[p][role];
+    if(!E||!E.games.length){host.innerHTML='<p class="empty">Aucun replay enregistré pour '+esc(p.split('#')[0])+' en '+roleName(role)+'. Les replays sont enregistrés depuis le client LoL avec replays_client.py.</p>';return}
+    const G=X.grid,cnt={};E.games.forEach(g=>cnt[g.champ]=(cnt[g.champ]||0)+1);
+    const champs=Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a]);
+    const nSide=sd=>E.games.filter(g=>g.side===sd).length;
+    host.innerHTML='<div class="bar"><label>Champion <select id="rcc"><option value="">Tous ('+E.games.length+' parties)</option>'+
+      champs.map(c=>'<option value="'+esc(c)+'">'+rcChamp(c)+' ('+cnt[c]+')</option>').join('')+'</select></label>'+
+      '<label>Côté <select id="rcs"><option value="">Les deux</option><option value="100">Côté bleu ('+nSide(100)+')</option><option value="200">Côté rouge ('+nSide(200)+')</option></select></label></div>'+
+      '<h2>Warding</h2><div class="rcrow" id="rcw"></div><p class="legend">Wards posées par '+esc(p.split('#')[0])+' (poseur estimé : l’allié le plus proche quand la ward apparaît). Rouge = zones les plus wardées.</p>'+
+      '<h2>Positions</h2><div class="rcrow" id="rcp"></div><p class="legend">Temps passé à chaque endroit de la carte (hors temps mort), un relevé par seconde environ.</p>'+
+      (role==='JUNGLE'?'<div id="rcj"></div>':'')+
+      '<h2>Parties enregistrées</h2><div id="rcg"></div>';
+    const draw=()=>{const ch=$('#rcc').value,sd=+$('#rcs').value||0;
+      const f=L=>L.filter(c=>(!ch||c[0]===ch)&&(!sd||c[1]===sd)).map(c=>c.slice(2));
+      const GS=E.games.filter(g=>(!ch||g.champ===ch)&&(!sd||g.side===sd)),n=GS.length||1;
+      ['wards','pos'].forEach(k=>{const h=$(k==='wards'?'#rcw':'#rcp');
+        h.innerHTML=RC.P.map(([t])=>rcBox(t,'<canvas width="360" height="360"></canvas>')).join('');
+        h.querySelectorAll('canvas').forEach((cv,i)=>{const tot=rcHeat(cv,f(E[k][i]),G,k==='wards'?5:7);
+          cv.closest('figure').querySelector('figcaption').innerHTML=RC.P[i][0]+' <small>'+(k==='wards'?num(tot)+' wards · '+num(tot/n,1)+' / partie':'')+'</small>'})});
+      if(role==='JUNGLE')rcJungle($('#rcj'),E.jungle.filter(j=>!ch||j.champ===ch),p);
+      rcGames($('#rcg'),GS)};
+    $('#rcc').onchange=$('#rcs').onchange=draw;draw()})}
+let RCX=null;const rcIndex=()=>RCX||(RCX=fetch('rc/index.json').then(r=>r.ok?r.json():null).catch(()=>null));
+// camps vus du côté bleu (le côté rouge est le reflet par rapport au centre de la carte), mêmes valeurs que replays_site.py
+const RCAMPS={Bleu:[3540,8097],Gromp:[2552,8320],Loups:[3740,6395],Raptors:[7024,5034],Rouge:[7530,3737],Krugs:[8173,2453]};
+const rcCampXY=(c,sd)=>{const q=RCAMPS[c];return q?(sd===100?q:[14870-q[0],14870-q[1]]):null};
+const rcAgo=d=>{const n=Math.floor((Date.now()-new Date(d))/864e5);return n<1?'aujourd’hui':n<2?'hier':'il y a '+n+' j'};
+function rcBars(L){const c={};L.forEach(x=>c[x]=(c[x]||0)+1);const T=L.length;
+  return Object.entries(c).sort((a,b)=>b[1]-a[1]).map(([k,n])=>'<div class="rcb"><span>'+esc(k)+'</span><i><b style="width:'+(n/T*100)+'%"></b></i><em>'+num(n/T*100)+' %</em><small>'+n+'</small></div>').join('')}
+function rcJungle(host,J,p){
+  const name=esc(p.split('#')[0]);
+  if(!J.length){host.innerHTML='<h2>Début de partie en jungle</h2><p class="empty">Aucune partie en jungle avec ce champion.</p>';return}
+  const t=s=>mmss(Math.round(s)),avg=L=>L.length?L.reduce((a,b)=>a+b,0)/L.length:null;
+  const firstCamp=j=>(j.path.find(x=>!x.end)||{}).n;
+  const S=J.filter(firstCamp),starts=S.map(firstCamp);
+  const side=sd=>{const L=S.filter(j=>j.side===sd);if(!L.length)return'';const c={};L.forEach(j=>c[firstCamp(j)]=(c[firstCamp(j)]||0)+1);
+    return '<div class="rcsd"><span class="rcbadge '+(sd===100?'b':'r')+'">Côté '+(sd===100?'bleu':'rouge')+' · '+L.length+' p.</span> '+Object.entries(c).sort((a,b)=>b[1]-a[1]).map(([k,n])=>esc(k)+' <b>'+n+'</b>').join(' · ')+'</div>'};
+  const gk=J.filter(j=>j.gank),lanes={top:'Top',mid:'Mid',bot:'Bot'};
+  const endOf=j=>{const e=j.path.find(x=>x.end);return e?e:null},ends=J.map(endOf).filter(Boolean);
+  const endName={gank:'Gank',base:'Retour à la base',mort:'Mort'};
+  const paths=J.filter(j=>j.seq.length>=3).map(j=>j.seq.slice(0,4).join(' → '));
+  const clear=J.map(j=>j.path.filter(x=>!x.end&&!x.n.startsWith('Crabe')&&!x.n.endsWith('adverse')).length);
+  // carte : où il commence (cercle = camp de départ, taille = nombre de parties, couleur = côté)
+  const spots={};S.forEach(j=>{const k=firstCamp(j)+'|'+j.side;spots[k]=(spots[k]||0)+1});
+  const mx=Math.max(...Object.values(spots),1);
+  const dots=Object.entries(spots).map(([k,n])=>{const [c,sd]=k.split('|'),q=rcCampXY(c,+sd);if(!q)return'';const r=9+16*Math.sqrt(n/mx);
+    return '<circle cx="'+RC.px(q[0]).toFixed(1)+'" cy="'+RC.py(q[1]).toFixed(1)+'" r="'+r.toFixed(1)+'" fill="'+(+sd===100?'#4a9be8':'#e0605a')+'" fill-opacity=".85" stroke="#fff" stroke-opacity=".7"/><text x="'+RC.px(q[0]).toFixed(1)+'" y="'+(RC.py(q[1])+4).toFixed(1)+'" text-anchor="middle">'+n+'</text>'}).join('');
+  const chip=x=>{const cls=x.end?'e-'+x.end:(x.n.startsWith('Rouge')?'buff-r ':x.n.startsWith('Bleu')?'buff-b ':'')+(x.n.endsWith('adverse')?'adv':x.n.startsWith('Crabe')?'crab':'');
+    return '<span class="rcchip '+cls+'" title="'+t(x.t)+'">'+esc(x.end==='gank'?x.n.replace(/top|mid|bot/,l=>lanes[l].toLowerCase()):x.n)+'<small>'+t(x.t)+'</small></span>'};
+  host.innerHTML='<h2>Début de partie en jungle · '+name+'</h2>'+
+    '<p class="legend">Sur ses '+J.length+' partie(s) enregistrée(s) en jungle : chaque camp n’apparaît qu’une fois (premier passage), jusqu’à son premier gank, son premier retour à la base ou sa première mort. Positions relevées environ chaque seconde : les camps et les heures sont précis à la seconde près.</p>'+
+    '<div class="rcjcards">'+
+      '<div class="rccard"><h4>Camp de départ</h4>'+rcBars(starts)+side(100)+side(200)+'</div>'+
+      '<div class="rccard"><h4>Premier gank</h4>'+(gk.length?rcBars(gk.map(j=>lanes[j.gank.lane]))+'<p class="rcnote">'+gk.length+' gank(s) repéré(s) sur '+J.length+' partie(s) · en moyenne à <b>'+t(avg(gk.map(j=>j.gank.t)))+'</b> · le plus tôt à <b>'+t(Math.min(...gk.map(j=>j.gank.t)))+'</b></p>':'<p class="rcnote">Aucun gank repéré.</p>')+'</div>'+
+      '<div class="rccard"><h4>Fin du début de partie</h4>'+rcBars(ends.map(e=>endName[e.end]))+
+        '<p class="rcnote">'+['gank','base','mort'].map(k=>{const L=ends.filter(e=>e.end===k);return L.length?endName[k]+' en moyenne à <b>'+t(avg(L.map(e=>e.t)))+'</b>':''}).filter(Boolean).join(' · ')+
+        (clear.length?'<br>'+num(avg(clear),1)+' camp(s) de son côté en moyenne avant':'')+'</p></div>'+
+      '<div class="rccard"><h4>Pathings les plus fréquents <small>(4 premiers camps)</small></h4>'+(paths.length?rcBars(paths):'<p class="rcnote">Pas assez de camps relevés.</p>')+'</div>'+
+      '<div class="rccard rcstart"><h4>Où il commence</h4><div class="rcmap"><img src="'+rcMap()+'" alt=""><svg viewBox="0 0 360 360">'+dots+'</svg></div><p class="rcnote"><span class="rcbadge b">côté bleu</span> <span class="rcbadge r">côté rouge</span></p></div>'+
+    '</div>'+
+    '<div class="rccard rcjlist">'+J.slice().sort((a,b)=>new Date(b.date)-new Date(a.date)).map(j=>
+      '<div class="rcjrow"><b class="'+(j.win?'win':'loss')+'">'+(j.win?'V':'D')+'</b>'+img(j.champ,30,1)+'<span class="rcbadge '+(j.side===100?'b':'r')+'">'+(j.side===100?'Bleu':'Rouge')+'</span>'+
+      '<span class="rcpath">'+(j.path.length?j.path.map(chip).join('<i>→</i>'):'<span class="rcnote">aucun camp relevé</span>')+'</span>'+
+      '<a class="rcago" href="replay#EUW1_'+esc(j.id)+'" title="Voir la partie et son récap">'+rcAgo(j.date)+' ↗</a></div>').join('')+'</div>'}
+function rcGames(host,L){
+  host.innerHTML=L.length?'<table class="rcgt"><tbody>'+L.map(g=>'<tr><td>'+dt(g.date)+'</td><td>'+(QN[g.queue]||g.queue)+'</td><td>'+img(g.champ,26,1)+' '+rcChamp(g.champ)+'</td><td><span class="rcbadge '+(g.side===100?'b':'r')+'">'+(g.side===100?'Bleu':'Rouge')+'</span></td><td class="'+(g.win?'win':'loss')+'">'+(g.win?'Victoire':'Défaite')+'</td><td>'+mmss(g.len)+'</td><td><a class="ext" href="replay#EUW1_'+esc(g.id)+'">Voir le récap ↗</a></td></tr>').join('')+'</tbody></table>':'<p class="empty">Aucune partie avec ces filtres.</p>'}
+// récap d'une partie (page Replay), vu par le joueur p (nom sans #TAG)
+function rcRecap(host,id,p){
+  host.innerHTML='<p class="empty">Chargement du récap…</p>';
+  fetch('rc/'+id+'.json').then(r=>r.json()).then(R=>{
+    const me=R.players.find(x=>x.name.toLowerCase()===p.toLowerCase());if(!me){host.innerHTML='<p class="empty">Joueur absent de cette partie.</p>';return}
+    const X=RC.px,Y=RC.py,col=t=>t===100?'#3fb6ff':'#ff6a55',nm=me.name,ch=rcChamp(me.champ);
+    const svg=s=>'<svg viewBox="0 0 360 360">'+s+'</svg>';
+    const star=(x,y)=>'<polygon points="'+[0,1,2,3,4,5,6,7,8,9].map(i=>{const r=i%2?3.2:8,a=Math.PI/5*i-Math.PI/2;return (X(x)+r*Math.cos(a)).toFixed(1)+','+(Y(y)+r*Math.sin(a)).toFixed(1)}).join(' ')+'" fill="gold" stroke="#000" stroke-width=".8"/>';
+    const cross=(x,y)=>'<path d="M'+(X(x)-5)+' '+(Y(y)-5)+'l10 10m0-10l-10 10" stroke="#000" stroke-width="5"/><path d="M'+(X(x)-5)+' '+(Y(y)-5)+'l10 10m0-10l-10 10" stroke="#ff2a2a" stroke-width="3"/>';
+    const wm=(w,r)=>{const c=col(w.team),x=X(w.x),y=Y(w.y);return w.type==='control'?'<rect x="'+(x-r)+'" y="'+(y-r)+'" width="'+2*r+'" height="'+2*r+'" fill="'+c+'" stroke="#000"/>':
+      w.type==='farsight'?'<polygon points="'+x+','+(y-r-1)+' '+(x+r)+','+(y+r)+' '+(x-r)+','+(y+r)+'" fill="'+c+'" stroke="#000"/>':'<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="'+c+'" stroke="#000"/>'};
+    const T=R.track[nm]||[];
+    const p1=T.map(([t,x,y])=>'<circle cx="'+X(x).toFixed(1)+'" cy="'+Y(y).toFixed(1)+'" r="1.6" fill="hsl('+(270-t/600*230)+',90%,60%)"/>').join('')+
+      R.kills.filter(k=>k.k===nm).map(k=>star(...k.pos)).join('')+R.kills.filter(k=>k.v===nm).map(k=>cross(...k.pos)).join('');
+    const p2=R.wards.map(w=>wm(w,3.5)).join('');
+    const mine=R.wards.filter(w=>w.o===nm);
+    const p3=mine.map(w=>wm(w,5)+'<text x="'+(X(w.x)+6)+'" y="'+(Y(w.y)-5)+'">'+Math.floor(w.t/60)+'’</text>').join('');
+    const p4=R.players.filter(x=>x.pos==='JUNGLE').map(j=>{const P=(R.track[j.name]||[]).filter(q=>q[0]<=240);let d='',lab='';
+      P.forEach((q,i)=>{const jump=i&&Math.hypot(q[1]-P[i-1][1],q[2]-P[i-1][2])/Math.max(q[0]-P[i-1][0],1)>1200;d+=(i&&!jump?'L':'M')+X(q[1]).toFixed(1)+' '+Y(q[2]).toFixed(1)});
+      [60,90,120,150,180,210,240].forEach(t=>{const q=P.find(q=>q[0]>=t);if(q)lab+='<text x="'+(X(q[1])+3)+'" y="'+(Y(q[2])-3)+'">'+mmss(t)+'</text>'});
+      return '<path d="'+d+'" fill="none" stroke="'+col(j.team)+'" stroke-width="2"/>'+lab}).join('');
+    const jl=R.players.filter(x=>x.pos==='JUNGLE').map(j=>'<span style="color:'+col(j.team)+'">■</span> '+rcChamp(j.champ)+' ('+esc(j.name)+')').join(' · ');
+    host.innerHTML='<div class="rcrecap">'+
+      rcBox(ch+' : trajet 0–10 min <small>(violet → jaune)</small>, kills ★ et morts ✕',svg(p1))+
+      rcBox('Toutes les wards <small>(bleu / rouge = équipe ; ■ control, ● normale, ▲ farsight)</small>',svg(p2))+
+      rcBox('Wards posées par '+ch+' <small>('+mine.length+', minute de pose)</small>',svg(p3))+
+      rcBox('Pathing jungle 0–4 min <small>'+jl+'</small>',svg(p4))+'</div>'})}

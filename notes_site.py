@@ -11,10 +11,18 @@ Le calcul est dans note/ (voir note/README.md), qui n'est pas suivi par git : se
 
 site/notes/index.json : pour les moyennes et les listes de la page joueur
   {"modele": "16.23",
-   "joueurs": {"Nom#TAG": {"EUW1_…": [note, note relative, avant 15 min, après 15 min, place]}},
+   "joueurs": {"Nom#TAG": {"EUW1_…": [note, note relative, avant 15 min, après 15 min, place,
+                                       note v3, note v3 relative, place v3, {question: 0-100}, "MVP" | "ACE" | null]}},
    "non_notees": {"EUW1_…": "raison"}}
+Notes affichées (note, avant / après 15 min, note v3) : 100 x (percentile / 100) ^ 0,72 de note/notes.json, voir shown() ;
+61 = attendu. Notes relatives recalculées sur ces notes affichées. {question: 0-100} reste en percentile (50 = attendu).
 site/notes/parties/<ID>.json : les 10 joueurs d'une partie, chargés quand on l'ouvre sur le site
-Place : 1 à 10 selon la note ; à note égale, même place.
+site/notes/equipe.json : {"EUW1_…": même contenu que parties/<ID>.json} pour les parties du dossier games/ (onglet
+  Historique du site) qui ont pu être notées ; pas les Clash, dont la timeline n'a pas les dégâts
+site/notes/profil.json : radar et jauges de style de la page joueur (voir profil_site.py)
+Place : 1 à 10 selon la note (place v3 : selon note_v3) ; à note égale, même place.
+MVP : meilleure note v3 de l'équipe gagnante ; ACE : meilleure note v3 de l'équipe perdante (comme dpm.lol).
+Note v3 : nouvelle note à l'essai, publiée à côté de la Note Vanilla pour comparer (voir note/README.md).
 Clé API : celle de download.py (key.txt).
 """
 import argparse
@@ -40,6 +48,7 @@ SAVE_EVERY = 10
 sys.path.insert(0, str(BASE / "note"))
 try:
     import generer_notes as g
+    import profil_site
 except ModuleNotFoundError as e:
     sys.exit(f"Calcul des notes impossible : {e.name} est absent (dossier note/, ou : pip install pandas pyarrow)")
 
@@ -136,26 +145,68 @@ def write(path, data):
     return True
 
 
-def publish(games):
-    """site/notes/ à partir de note/notes.json, pour les seules parties de cache/ et sans les puuid."""
+SHOWN = ("note", "note_15", "note_apres_15", "note_v3")   # passées par shown() ; axes_v3 reste en percentile (radar)
+# Exposant de la courbe d'affichage (1 = percentile brut). Point de référence choisi par l'équipe : Dreamin91 à 40 de
+# moyenne en ADC (79 parties notées au 2026-12-21). Fixé une fois pour toutes, pour que l'échelle ne bouge pas à chaque partie.
+CURVE = 0.72
+
+
+def shown(v):
+    """Note affichée : 100 x (percentile / 100) ^ 0,72 (50 = devant 38 % des parties comparables, 61 = attendu,
+    90 = devant 86 %).
+
+    Même ordre que le percentile, donc mêmes places et mêmes MVP, mais une partie un peu sous l'attendu n'est plus écrasée.
+    Sur les parties des joueurs suivis : médiane 50 (dpm.lol : 59), 38 % sous 40 (dpm.lol : 27 %) ; en percentile brut,
+    52 % des parties étaient sous 40."""
+    return None if v is None else round(100 * (max(v, 0) / 100) ** CURVE, 1)
+
+
+def relative(ten, p, k):
+    """Note affichée k du joueur p moins la moyenne de celles de ses 4 alliés (None s'il en manque une)."""
+    mates = [o[k] for o in ten if o["team"] == p["team"] and o is not p]
+    return None if p[k] is None or not mates or None in mates else round(p[k] - sum(mates) / len(mates), 1)
+
+
+def ten_players(rated, tracked):
+    """Les 10 joueurs d'une partie pour le site, et {Nom#TAG: valeurs de index.json} pour les joueurs suivis."""
+    team, entries, raw = [], {}, rated["joueurs"]
+    ten = [{**p, **{k: shown(p.get(k)) for k in SHOWN}} for p in raw]
+    for p, r in zip(ten, raw):
+        label = tracked.get(p["puuid"])
+        # places et MVP sur le percentile : même ordre que la note affichée, sans les égalités dues à l'arrondi
+        place = 1 + sum(o["note"] > r["note"] for o in raw)
+        v3, axes = r.get("note_v3"), p.get("axes_v3") or {}
+        place_v3 = None if v3 is None else 1 + sum((o.get("note_v3") or -1) > v3 for o in raw)
+        best = v3 is not None and not any((o.get("note_v3") or -1) > v3 for o in raw if o["team"] == p["team"])
+        mvp = ("MVP" if p["win"] else "ACE") if best else None
+        rel, rel_v3 = relative(ten, p, "note"), relative(ten, p, "note_v3")
+        team.append({"nom": label or p["nom"], **{k: p[k] for k in ("champ", "pos", "team", "win", "k", "d", "a", "note")},
+                     "note_relative": rel, "note_15": p["note_15"], "note_apres_15": p["note_apres_15"],
+                     "place": place, "note_v3": p["note_v3"], "note_v3_relative": rel_v3,
+                     "place_v3": place_v3, "mvp_v3": mvp, "axes_v3": axes,
+                     # d'où vient la note (assistant du site) : « sans » = note affichée si la question était à l'attendu
+                     "explication": [{**q, "sans": shown(q["sans"])} for q in r.get("explication") or []]})
+        if label:
+            entries[label] = [p["note"], rel, p["note_15"], p["note_apres_15"], place,
+                              p["note_v3"], rel_v3, place_v3, axes, mvp]
+    return {"duree_s": rated["duree_s"], "joueurs": team}, entries
+
+
+def publish(games, folder):
+    """site/notes/ à partir de note/notes.json, pour les seules parties de cache/ (et du dossier games/) et sans les puuid."""
     notes, tracked = g.read(g.NOTE / "notes.json"), g.tracked_names()
     players, written, kept = {label: {} for label, *_ in stats.tracked()}, 0, set()
     for mid in sorted(notes["parties"].keys() & games):
-        rated = notes["parties"][mid]
-        team = []
-        for p in rated["joueurs"]:
-            label = tracked.get(p["puuid"])
-            place = 1 + sum(o["note"] > p["note"] for o in rated["joueurs"])
-            team.append({"nom": label or p["nom"], **{k: p[k] for k in ("champ", "pos", "team", "win", "k", "d", "a", "note",
-                                                                       "note_relative", "note_15", "note_apres_15")},
-                         "place": place})
-            if label:
-                players[label][mid] = [p["note"], p["note_relative"], p["note_15"], p["note_apres_15"], place]
-        written += write(OUT / "parties" / f"{mid}.json", {"duree_s": rated["duree_s"], "joueurs": team})
+        rated, entries = ten_players(notes["parties"][mid], tracked)
+        for label, row in entries.items():
+            players[label][mid] = row
+        written += write(OUT / "parties" / f"{mid}.json", rated)
         kept.add(mid)
     for old in (OUT / "parties").glob("*.json"):
         if old.stem not in kept:       # joueur retiré de players.txt
             old.unlink()
+    write(OUT / "equipe.json", {m: ten_players(notes["parties"][m], tracked)[0]
+                                for m in sorted(notes["parties"].keys() & folder)})
     write(OUT / "index.json", {"modele": notes["modele"], "joueurs": players,
                                "non_notees": {m: why for m, why in sorted(notes["non_notees"].items()) if m in games}})
     print(f"\nsite/notes/ : {len(kept)} partie(s) publiée(s), dont {written} nouvelle(s) ou modifiée(s)")
@@ -187,7 +238,9 @@ def main():
         finally:
             save(lib)
     g.rate(lib)
-    publish(games)
+    folder = {f.stem for f in (BASE / "games").glob("*.json") if not f.stem.endswith("_timeline")}
+    publish(games, folder)
+    profil_site.publish()              # radar et jauges de style de la page joueur
     if stopped:
         sys.exit(f"\nArrêt avant la fin : {stopped}\nCe qui est fait est gardé. Pour continuer : python notes_site.py")
 

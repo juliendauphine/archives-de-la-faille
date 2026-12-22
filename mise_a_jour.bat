@@ -41,6 +41,9 @@ if errorlevel 1 goto dpm
 
 :fin
 
+rem onglet Replays de la page joueur (replays enregistres par replays_client.py)
+python replays_site.py
+
 echo.
 echo === Mise a jour terminee ===
 echo.

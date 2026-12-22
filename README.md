@@ -10,7 +10,11 @@
 ![Jupyter](https://img.shields.io/badge/Jupyter-F37626?logo=jupyter&logoColor=white)
 ![Riot API](https://img.shields.io/badge/Riot%20Games%20API-D32936?logo=riotgames&logoColor=white)
 ![Gunicorn](https://img.shields.io/badge/Gunicorn-499848?logo=gunicorn&logoColor=white)
-![Render](https://img.shields.io/badge/Déployé%20sur-Render-46E3B7?logo=render&logoColor=white)
+[![Render](https://img.shields.io/badge/Déployé%20sur-Render-46E3B7?logo=render&logoColor=white)](https://archives-de-la-faille.onrender.com)
+
+### 🌐 [Voir le site en ligne → archives-de-la-faille.onrender.com](https://archives-de-la-faille.onrender.com)
+
+<sub>Hébergement gratuit : le premier chargement peut prendre une trentaine de secondes si le site était en veille.</sub>
 
 <img src="docs/images/historique.png" alt="Historique des parties de l'équipe" width="900">
 
@@ -57,7 +61,7 @@ Chaque partie de l'équipe est téléchargée (match + timeline) et analysée : 
 
 ### 2. Profil joueur vs. le reste du ladder
 
-Grâce aux percentiles calculés sur l'échantillon Émeraude+, chaque joueur est positionné sur un **radar** face aux moyennes Émeraude, Diamant et Master de son poste. Des badges automatiques (*« Maître du 1v1 »*, *« Mauvais KDA »*…) résument ses points forts et faibles.
+Grâce aux percentiles calculés sur l'échantillon Émeraude+, chaque joueur a un **radar de performance** (5 à 7 axes selon le poste) et des **jauges de style** (duelliste, isolé ↔ groupé, prudent ↔ risqué…), en percentiles à champions égaux : 50 = joueur Émeraude+ moyen sur les mêmes champions. Des badges automatiques (*« Maître du 1v1 »*, *« Mauvais KDA »*…) résument ses points forts et faibles.
 
 <p align="center"><img src="docs/images/radar.png" alt="Radar d'un joueur comparé aux moyennes Émeraude, Diamant, Master" width="750"></p>
 
@@ -169,7 +173,7 @@ Les Δ2 sont ensuite **rétrécis** (shrinkage empirique bayésien) vers la moye
 
 1. Pool de joueurs Émeraude+ échantillonné proportionnellement à la répartition des rangs (~12 000 comptes) ;
 2. Profils agrégés : rôle principal + ~30 parties par joueur, quota par rôle (~4 700 profils retenus) ;
-3. Percentiles 1 → 100 par rôle et par stat, utilisés pour les radars et les badges.
+3. Percentiles 1 → 100 par rôle et par stat, utilisés pour les badges.
 
 La collecte (~70 requêtes par joueur, clé API limitée) est interruptible et reprend où elle s'était arrêtée.
 </details>
@@ -207,6 +211,7 @@ Le notebook `team_pool.ipynb` étend l'optimiseur à l'équipe entière : **desc
 | `download.py` | Télécharge les parties choisies (Clash, 5c5 classé) avec leur timeline |
 | `ranked.py` | Met à jour le cache SoloQ / Flex de la saison pour chaque joueur suivi |
 | `notes_site.py` | Note Vanilla : note les parties SoloQ / Flex du cache (calcul dans `note/`, non versionné) et écrit `site/notes/`, lu par la page joueur |
+| `profil_site.py` | Radar de performance et jauges de style : compare chaque joueur aux joueurs Émeraude+ sur les mêmes champions et écrit `site/notes/profil.json` |
 | `stats.py` | Calcule les stats de chaque participant (dont stats à 15 min issues des timelines) |
 | `replay.py` | Prépare les données du replay d'une partie (positions, inventaires, objectifs…), servies sur `/replay_api` |
 | `pool_advice.py` | Moteur d'optimisation du champion pool et des bans |
