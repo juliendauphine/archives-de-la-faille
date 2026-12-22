@@ -51,19 +51,30 @@ function players(D){
   const cols=[['n','Parties',0],['wr','Victoires %',0],...S];
   const H={};  // couleurs calculées par rôle
   RORD.concat(['']).forEach(r=>{const g=A.filter(a=>a.n&&(a.pos||'')===r);H[r]={};cols.slice(1).forEach(c=>H[r][c[0]]=heat(g.map(a=>a[c[0]])))});
+  let vnOk=null;  // Note Vanilla : null = en chargement, false = indisponible, true = chargée dans A[i].vn
+  // même calcul que la tuile Note Vanilla de la page joueur : moyenne des parties SoloQ / Flex notées à ce rôle
+  const vnCell=r=>{
+    if(r.pos==null||vnOk===false)return '<td>–</td>';
+    if(vnOk===null)return '<td style="color:var(--mute)">…</td>';
+    return r.vn==null?'<td>–</td>':'<td title="'+plural(r.vnN,'partie notée')+' (SoloQ / Flex de la saison)" style="color:'+vnc(r.vn)+';font-weight:700">'+num(r.vn)+'</td>'};
   const draw=()=>{
     const roles=RORD.filter(r=>A.some(a=>a.pos===r));
     let R=A.filter(a=>!role||a.pos===role);
     R=[...R].sort((a,b)=>key==='p'?(a.p.localeCompare(b.p)||RORD.indexOf(a.pos)-RORD.indexOf(b.pos))*dir:dir*((b[key]??-1e9)-(a[key]??-1e9))*-1);
     app.innerHTML='<h1>Joueurs</h1><div class="bar"><label>Rôle <select id="r"><option value="">Tous</option>'+roles.map(r=>'<option value="'+r+'"'+(r===role?' selected':'')+'>'+ROLES[r]+'</option>').join('')+'</select></label></div>'+
-    '<div class="scroll"><table><thead><tr><th class="s'+(key==='p'?' cur':'')+'" data-k="p">Joueur</th><th>Rôle</th>'+cols.map(c=>'<th class="s'+(c[0]===key?' cur':'')+'" data-k="'+c[0]+'">'+c[1]+(c[0]===key?(dir<0?' ▾':' ▴'):'')+'</th>').join('')+'</tr></thead><tbody>'+
-    R.map(r=>'<tr><td><a class="pl" href="player?p='+encodeURIComponent(r.p)+(r.pos==null?'':'&r='+r.pos)+'"'+(r.pos==null?' title="Aucune partie dans le dossier : page basée sur la SoloQ / Flex de la saison"':'')+'>'+who(r.p)+'</a></td><td>'+(r.pos==null?'–':roleName(r.pos))+'</td>'+cols.map(c=>{
+    '<div class="scroll"><table><thead><tr><th class="s'+(key==='p'?' cur':'')+'" data-k="p">Joueur</th><th>Rôle</th><th class="s'+(key==='vn'?' cur':'')+'" data-k="vn" title="Moyenne de la Note Vanilla de ses parties SoloQ / Flex notées à ce rôle (61 = attendu)">Note Vanilla'+(key==='vn'?(dir<0?' ▾':' ▴'):'')+'</th>'+cols.map(c=>'<th class="s'+(c[0]===key?' cur':'')+'" data-k="'+c[0]+'">'+c[1]+(c[0]===key?(dir<0?' ▾':' ▴'):'')+'</th>').join('')+'</tr></thead><tbody>'+
+    R.map(r=>'<tr><td><a class="pl" href="player?p='+encodeURIComponent(r.p)+(r.pos==null?'':'&r='+r.pos)+'"'+(r.pos==null?' title="Aucune partie dans le dossier : page basée sur la SoloQ / Flex de la saison"':'')+'>'+who(r.p)+'</a></td><td>'+(r.pos==null?'–':roleName(r.pos))+'</td>'+vnCell(r)+cols.map(c=>{
       const k=c[0],st=k==='n'||!r.n?'':(H[r.pos||'']?.[k]?.(r[k])||'');
       return '<td style="'+st+'">'+(k==='n'?r.n:fs(r[k],c))+'</td>'}).join('')+'</tr>').join('')+
-    '</tbody></table></div><p class="legend">Une ligne par joueur et par rôle joué. Les couleurs comparent chaque stat entre joueurs du même rôle (rouge = plus bas, bleu = plus haut, doré = meilleur). Les stats @15 ne comptent que les parties de 15 min ou plus avec timeline. KDA = total (K+A) / total des morts.</p>';
+    '</tbody></table></div><p class="legend">Une ligne par joueur et par rôle joué. Les couleurs comparent chaque stat entre joueurs du même rôle (rouge = plus bas, bleu = plus haut, doré = meilleur). Les stats @15 ne comptent que les parties de 15 min ou plus avec timeline. KDA = total (K+A) / total des morts. Note Vanilla : moyenne de ses parties SoloQ / Flex notées à ce rôle, sur 100 (61 = attendu ; vert dès 70, bleu dès 55, or dès 40, rouge en dessous).</p>';
     app.querySelectorAll('th.s').forEach(th=>th.onclick=()=>{const k=th.dataset.k;if(k===key)dir=-dir;else{key=k;dir=k==='p'?1:-1}draw()});
     $('#r').onchange=e=>{role=e.target.value;draw()};
   };draw();
+  vnIndex().then(idx=>{
+    A.forEach(a=>{if(a.pos==null)return;const mine=idx.joueurs[a.p]||{},i=VNK.indexOf('vn');
+      const v=[...srcRows(D,a.p,a.pos,'soloq'),...srcRows(D,a.p,a.pos,'flex')].map(r=>mine[r.game]?.[i]).filter(x=>x!=null);
+      a.vn=v.length?v.reduce((x,y)=>x+y,0)/v.length:null;a.vnN=v.length});
+    vnOk=true;draw()}).catch(e=>{console.error(e);vnOk=false;draw()});
 }
 
 function records(D){
