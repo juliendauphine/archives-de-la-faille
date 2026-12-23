@@ -109,7 +109,7 @@ API = {"/pool_advice_api": _advice_api, "/pool_build_api": _build_api, "/champio
 
 
 # ------------------------------------------------------------------ cache HTTP / gzip
-VERSIONED = ("app.js", "style.css")    # appelés avec ?v=<version> depuis les pages HTML
+VERSIONED = ("app.js", "style.css", "bug.js")    # appelés avec ?v=<version> depuis les pages HTML
 _GZ = {}                               # chemin -> (clé de version, octets gzip)
 _GZ_LOCK = threading.Lock()
 
@@ -271,9 +271,24 @@ def _data_json():
         return _DATA["body"], 'W/"' + sig[:16] + '"'
 
 
+def _bug_api(environ, start_response, method):
+    """POST /api/bug : signalement de bug d'un visiteur, transmis au salon Discord (bug_report.py)."""
+    import bug_report
+    if method != "POST":
+        status, body, extra = "405 Method Not Allowed", {"error": "Méthode non autorisée."}, [("Allow", "POST")]
+    else:
+        status, body, extra = bug_report.handle(environ, lambda: os.environ.get("DISCORD_WEBHOOK_URL"))
+    payload = json.dumps(body, ensure_ascii=False).encode("utf-8")
+    start_response(status, [("Content-Type", JSON), ("Content-Length", str(len(payload))),
+                            ("Cache-Control", "no-store")] + extra)
+    return [payload]
+
+
 def app(environ, start_response):
     """Point d'entrée WSGI pour Gunicorn (`gunicorn serve:app`, réglages dans gunicorn.conf.py)."""
     method = environ.get("REQUEST_METHOD", "GET").upper()
+    if environ.get("PATH_INFO") == "/api/bug":
+        return _bug_api(environ, start_response, method)
     if method not in ("GET", "HEAD"):
         start_response("405 Method Not Allowed", [("Content-Type", "text/plain; charset=utf-8")])
         return [b"Method Not Allowed"]

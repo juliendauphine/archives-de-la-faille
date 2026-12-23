@@ -13,6 +13,26 @@
       "runtimeArgs": ["serve.py"],
       "env": {"PORT": "8001"},
       "port": 8001
+    },
+    {
+      "name": "faux-discord",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [".claude/fake_discord.py"],
+      "port": 9999
+    },
+    {
+      "name": "site-test-bug",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["serve.py"],
+      "env": {"PORT": "8002", "DISCORD_WEBHOOK_URL": "http://127.0.0.1:9999/api/webhooks/faux/test"},
+      "port": 8002
+    },
+    {
+      "name": "site-sans-webhook",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["serve.py"],
+      "env": {"PORT": "8003", "DISCORD_WEBHOOK_URL": ""},
+      "port": 8003
     }
   ]
 }

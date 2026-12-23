@@ -2060,7 +2060,7 @@ function replaysTab(host,p,role){
     host.innerHTML='<div class="bar"><label>Champion <select id="rcc"><option value="">Tous ('+E.games.length+' parties)</option>'+
       champs.map(c=>'<option value="'+esc(c)+'">'+rcChamp(c)+' ('+cnt[c]+')</option>').join('')+'</select></label>'+
       '<label>Côté <select id="rcs"><option value="">Les deux</option><option value="100">Côté bleu ('+nSide(100)+')</option><option value="200">Côté rouge ('+nSide(200)+')</option></select></label></div>'+
-      '<h2>Warding</h2><div class="rcrow" id="rcw"></div><p class="legend">Wards posées par '+esc(p.split('#')[0])+' (poseur estimé : l’allié le plus proche quand la ward apparaît). Rouge = zones les plus wardées.</p>'+
+      '<h2>Warding</h2><div class="rcrow" id="rcw"></div><p class="legend">Wards posées par '+esc(p.split('#')[0])+' : heure, poseur et type d’après la timeline Riot, position relevée dans le replay (environ 9 wards sur 10 retrouvées ; les autres, souvent détruites aussitôt posées, manquent). Rouge = zones les plus wardées.</p>'+
       '<h2>Positions</h2><div class="rcrow" id="rcp"></div><p class="legend">Temps passé à chaque endroit de la carte (hors temps mort), un relevé par seconde environ.</p>'+
       (role==='JUNGLE'?'<div id="rcj"></div>':'')+
       '<h2>Parties enregistrées</h2><div id="rcg"></div>';

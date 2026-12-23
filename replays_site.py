@@ -121,6 +121,76 @@ def jungle_stats(res, name, team):
     return {"seq": seq[:6], "path": path, "gank": gank, "death": death and round(death), "back": back}
 
 
+# --------------------------------------------------------------------------- #
+# Wards : tri avec la timeline Riot (heure exacte, poseur et type de chaque ward posée)
+# --------------------------------------------------------------------------- #
+RIOT_DIR = os.path.join(SRC, "riot")
+WARD_TYPES = {"YELLOW_TRINKET": "stealth", "SIGHT_WARD": "stealth", "CONTROL_WARD": "control", "BLUE_TRINKET": "farsight"}
+
+
+def riot_files(gid):
+    """(partie, timeline) de l'API Riot : dossier games/ (parties d'équipe) ou replays_client/riot/ ; None si absents."""
+    for d, prefix in ((stats.GAMES, "EUW1_"), (RIOT_DIR, "")):
+        m, t = os.path.join(d, f"{prefix}{gid}.json"), os.path.join(d, f"{prefix}{gid}_timeline.json")
+        if os.path.exists(m) and os.path.exists(t):
+            with open(m, encoding="utf-8") as f1, open(t, encoding="utf-8") as f2:
+                return json.load(f1), json.load(f2)
+    return None
+
+
+def fetch_riot(gid):
+    """Télécharge partie + timeline avec la clé de key.txt. True si c'est fait, False sinon (clé expirée, etc.)."""
+    if riot_files(gid):
+        return True
+    try:
+        import download
+        download.KEY = download.KEY or download.get_key()
+        os.makedirs(RIOT_DIR, exist_ok=True)
+        for suffix, name in (("", f"{gid}.json"), ("/timeline", f"{gid}_timeline.json")):
+            path = os.path.join(RIOT_DIR, name)
+            if not os.path.exists(path):
+                data = download.api("europe", f"/lol/match/v5/matches/EUW1_{gid}{suffix}")
+                if data is None:
+                    return False
+                with open(path, "w", encoding="utf-8") as f:
+                    json.dump(data, f)
+        return True
+    except (SystemExit, Exception) as e:  # download.api quitte le programme si la clé est expirée
+        print(f"Timeline de {gid} non téléchargée ({str(e).splitlines()[0] if str(e) else 'clé API ?'})")
+        return False
+
+
+def match_wards(res, riot):
+    """Associe chaque ward posée d'après la timeline à une barre détectée de la même équipe, apparue au même moment.
+    Les barres sans pose correspondante (âmes de Senna, champignons de Teemo, tentacules…) sont écartées."""
+    match, tl = riot
+    who = {p["participantId"]: (p.get("riotIdGameName") or p.get("summonerName"), p["teamId"]) for p in match["info"]["participants"]}
+    events = sorted((e for f in tl["info"]["frames"] for e in f["events"]
+                     if e["type"] == "WARD_PLACED" and e.get("wardType") in WARD_TYPES and e.get("creatorId") in who),
+                    key=lambda e: e["timestamp"])
+    pos_at = {}  # position du poseur au moment de la pose (pour départager deux barres possibles)
+    times = [p["t"] for p in res["positions"]]
+    import bisect
+    free = sorted(res["wards"], key=lambda w: w["placed"])
+    used, out = set(), []
+    for e in events:
+        ts = e["timestamp"] / 1000
+        name, team = who[e["creatorId"]]
+        side = "ORDER" if team == 100 else "CHAOS"
+        i = bisect.bisect_left(times, ts)
+        me = res["positions"][min(i, len(times) - 1)].get(name)
+        # barre de la même équipe, apparue entre 1,5 s avant et 4 s après la pose, à portée du poseur (< 1500)
+        cands = [i for i, w in enumerate(free) if i not in used and w["team"] == side and -1.5 <= w["placed"] - ts <= 4
+                 and (not me or math.dist(me, (w["x"], w["z"])) < 1500)]
+        if not cands:
+            continue
+        best = min(cands, key=lambda i: (math.dist(me, (free[i]["x"], free[i]["z"])) if me else 0) / 600 + abs(free[i]["placed"] - ts))
+        used.add(best)
+        w = dict(free[best], owner=name, type=WARD_TYPES[e["wardType"]], kind=e["wardType"], placed_exact=round(ts, 2))
+        out.append(w)
+    return out, len(events)
+
+
 def clean_wards(res):
     """Écarte les objets pris pour des wards (champignons de Teemo, pièges…) : ils ont aussi une barre de vie.
     Si un joueur a nettement plus de « wards » détectées que de wards posées d'après le fichier .rofl, on ne garde que
@@ -155,7 +225,13 @@ def main():
         if res.get("rofl_stats") and {x["RIOT_ID_GAME_NAME"] for x in res["rofl_stats"]} != names:
             print(f"{os.path.basename(path)} : ignoré, l'enregistrement ne correspond pas au fichier .rofl (mauvaise partie lue)")
             continue
-        res["wards"] = clean_wards(res)
+        riot = riot_files(res["gameId"]) or (fetch_riot(res["gameId"]) and riot_files(res["gameId"]))
+        if riot:
+            res["wards"], _ = match_wards(res, riot)
+            ward_src = "timeline"
+        else:  # pas de timeline (clé API expirée) : estimation, à refaire quand la timeline sera là
+            res["wards"] = clean_wards(res)
+            ward_src = "estimation"
         gid, st = str(res["gameId"]), {s["RIOT_ID_GAME_NAME"]: s for s in res.get("rofl_stats") or []}
         team_of = {p["riotIdGameName"]: (100 if p["team"] == "ORDER" else 200) for p in res["players"]}
         champ_of = {p["riotIdGameName"]: (st.get(p["riotIdGameName"], {}).get("SKIN") or p["championName"]) for p in res["players"]}
@@ -165,11 +241,11 @@ def main():
                 if nm != "t" and v["dead"]:
                     dead.setdefault(nm, []).append(s["t"])
         # récap de la partie
-        recap = {"id": gid, "date": res["date"], "queue": res["queue"], "length": round(res["length"]),
+        recap = {"id": gid, "date": res["date"], "queue": res["queue"], "length": round(res["length"]), "wards_src": ward_src,
                  "players": [{"name": p["riotIdGameName"], "champ": champ_of[p["riotIdGameName"]], "team": team_of[p["riotIdGameName"]],
                               "pos": p["position"], "win": st.get(p["riotIdGameName"], {}).get("WIN") == "Win"} for p in res["players"]],
                  "track": {}, "kills": [{"t": k["t"], "k": k["killer"], "v": k["victim"], "pos": k["pos"]} for k in res["kills"] if k["pos"]],
-                 "wards": [{"t": w["placed"], "e": w["gone"], "x": w["x"], "y": w["z"], "team": 100 if w["team"] == "ORDER" else 200,
+                 "wards": [{"t": w.get("placed_exact", w["placed"]), "e": w["gone"], "x": w["x"], "y": w["z"], "team": 100 if w["team"] == "ORDER" else 200,
                             "type": w["type"], "o": w.get("owner")} for w in res["wards"]]}
         last = -9
         for p in res["positions"]:
@@ -196,7 +272,7 @@ def main():
                                "win": st.get(nm, {}).get("WIN") == "Win", "len": round(res["length"]), "side": side})
             for w in res["wards"]:
                 if w.get("owner") == nm:
-                    E["wards"][period(w["placed"])][(champ, side) + cell(w["x"], w["z"])] += 1
+                    E["wards"][period(w.get("placed_exact", w["placed"]))][(champ, side) + cell(w["x"], w["z"])] += 1
             dts = sorted(dead.get(nm, []))
             for p in res["positions"]:
                 pos = p.get(nm)

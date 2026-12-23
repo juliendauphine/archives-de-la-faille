@@ -647,3 +647,34 @@ iframe.replay{display:block;width:100%;aspect-ratio:1280/780;max-height:calc(100
 .rcchip.buff-b{background:color-mix(in srgb,var(--blue) 60%,transparent);border-color:var(--blue);color:#fff}
 .rcchip.buff-r.adv,.rcchip.buff-b.adv{border-style:dashed;border-width:2px}
 .rcchip.buff-r small,.rcchip.buff-b small{color:#fff;opacity:.85}
+
+/* Signaler un bug (bug.js) : bouton fixe en bas à droite + fenêtre (même style que la fenêtre de l'assistant) */
+.bug-open{position:fixed;right:max(16px,env(safe-area-inset-right));bottom:max(16px,env(safe-area-inset-bottom));z-index:900;display:inline-flex;align-items:center;gap:8px;cursor:pointer;font:600 14px Rajdhani,system-ui,sans-serif;text-transform:uppercase;letter-spacing:.06em;padding:8px 14px;border-radius:99px;border-color:var(--gold);color:var(--gold);box-shadow:0 4px 14px rgba(0,0,0,.18);opacity:.92}
+.bug-open:hover,.bug-open:focus-visible{background:var(--hl);opacity:1}
+.bug-open:focus-visible,.bug :focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.bug-back{position:fixed;inset:0;z-index:1000;background:rgba(8,12,18,.55);display:flex;align-items:center;justify-content:center;padding:16px}
+.bug-back[hidden]{display:none}
+html.bug-lock{overflow:hidden}
+.bug{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:14px;width:min(560px,100%);max-height:calc(100vh - 32px);max-height:calc(100dvh - 32px);overflow:auto;padding:16px 18px}
+.bug-top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.bug-top h2{margin:0;font:700 20px Cinzel,Georgia,serif;color:var(--gold)}
+.bug-x{border:0;background:none;cursor:pointer;font-size:18px;color:var(--mute)}
+.bug-intro{margin:8px 0 12px;color:var(--mute)}
+.bug form{display:flex;flex-direction:column;gap:4px}
+.bug label{font-weight:600;margin-top:8px}
+.bug-req{font-weight:400;color:var(--mute);font-size:13px}
+.bug textarea,.bug input{width:100%;font:inherit;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:8px 10px}
+.bug textarea{resize:vertical;min-height:110px}
+.bug [aria-invalid=true]{border-color:var(--red)}
+.bug-count{align-self:flex-end;font-size:12px}
+.bug-hp{position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden}
+.bug-info{font-size:13px;color:var(--mute);margin:12px 0 0;line-height:1.45}
+.bug-info code{font-size:12px;word-break:break-all}
+.bug-msg{min-height:1.4em;margin:8px 0 0;font-weight:600}
+.bug-msg.ok{color:var(--win)}.bug-msg.err{color:var(--red)}
+.bug-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:6px}
+.bug-actions button{cursor:pointer;padding:8px 16px}
+.bug-actions button:disabled{opacity:.6;cursor:wait}
+/* mobile : bouton rond sans texte, et place réservée en bas de page pour ne rien masquer */
+@media(max-width:640px){.bug-open{padding:0;width:44px;height:44px;justify-content:center;font-size:20px}.bug-open-t{display:none}body{padding-bottom:64px}}
+@media print{.bug-open{display:none}}

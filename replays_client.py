@@ -15,9 +15,10 @@ Résultat : replays_client/<gameId>.json. Suivi : replays_client/progress.json.
 On peut arrêter le script à tout moment (Ctrl+C) et le relancer : il reprend où il en était, y compris au milieu
 de l'enregistrement d'une partie.
 
-Pendant l'enregistrement, le jeu tourne en fenêtré sans bordure (1920x1080) et seule sa fenêtre est capturée : on peut
+Pendant l'enregistrement, le jeu tourne en fenêtré sans bordure (1920x1080), son coupé, et seule sa fenêtre est capturée : on peut
 utiliser le PC et l'autre écran à côté, et même passer une fenêtre par-dessus. Il ne faut juste pas réduire la fenêtre
-du jeu. Le réglage d'affichage d'origine du jeu est remis quand le script s'arrête. Le client LoL doit être ouvert.
+du jeu. Le son du replay est coupé dans le mélangeur de Windows (les réglages de son du jeu ne sont pas touchés) ;
+le réglage d'affichage d'origine est remis quand le script s'arrête. Le client LoL doit être ouvert.
 
 Usage :
   python replays_client.py                  # mes parties du patch 16.24 (= 26.24)
@@ -41,6 +42,7 @@ import os
 import ssl
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -306,33 +308,70 @@ def ensure_replay_api():
 # Fenêtre du jeu : fenêtré sans bordure pendant l'enregistrement, capture de sa seule fenêtre
 # --------------------------------------------------------------------------- #
 GAME_CFG = os.path.join(LOL_DIR, "Config", "game.cfg")
-WINDOW_BACKUP = os.path.join(OUT, "window_mode_avant.txt")  # réglage d'origine, remis à l'arrêt du script
+SETTINGS_BACKUP = os.path.join(OUT, "reglages_avant.json")  # réglages d'origine du jeu, remis à l'arrêt du script
+OLD_WINDOW_BACKUP = os.path.join(OUT, "window_mode_avant.txt")  # ancienne sauvegarde (WindowMode seul)
+# réglage du jeu pendant l'enregistrement : fenêtré sans bordure (le son, lui, est coupé dans Windows : voir mute_game)
+REPLAY_SETTINGS = {"WindowMode": "2"}
 
 
-def window_mode_on():
-    """Passe le jeu en fenêtré sans bordure (WindowMode=2) ; garde le réglage d'origine pour le remettre ensuite."""
-    txt = open(GAME_CFG, encoding="utf-8-sig").read()
-    cur = next((l.split("=", 1)[1].strip() for l in txt.splitlines() if l.startswith("WindowMode=")), None)
-    if cur == "2":
-        return
-    if not os.path.exists(WINDOW_BACKUP):  # après un arrêt brutal, la sauvegarde d'origine est déjà là
-        open(WINDOW_BACKUP, "w").write(cur or "")
-    txt = "\n".join("WindowMode=2" if l.startswith("WindowMode=") else l for l in txt.splitlines()) + "\n"
-    if cur is None:
-        txt = txt.replace("[General]", "[General]\nWindowMode=2", 1)
-    open(GAME_CFG, "w", encoding="utf-8").write(txt)
-    log("Jeu passé en fenêtré sans bordure le temps de l'enregistrement")
+def _cfg_read():
+    return open(GAME_CFG, encoding="utf-8-sig").read().splitlines()
 
 
-def window_mode_off():
-    if not os.path.exists(WINDOW_BACKUP):
-        return
-    old = open(WINDOW_BACKUP).read().strip()
-    txt = open(GAME_CFG, encoding="utf-8-sig").read()
-    txt = "\n".join(("WindowMode=" + old) if l.startswith("WindowMode=") else l for l in txt.splitlines() if old or not l.startswith("WindowMode=")) + "\n"
-    open(GAME_CFG, "w", encoding="utf-8").write(txt)
-    os.remove(WINDOW_BACKUP)
-    log(f"Réglage d'affichage du jeu remis (WindowMode={old or 'absent'})")
+def _cfg_get(lines, key):
+    return next((l.split("=", 1)[1].strip() for l in lines if l.startswith(key + "=")), None)
+
+
+def _cfg_write(values):
+    """Écrit des clés de game.cfg (WindowMode dans [General], MasterMute dans [Volume]) ; valeur None = clé retirée."""
+    lines, done = _cfg_read(), set()
+    out = []
+    for l in lines:
+        key = l.split("=", 1)[0]
+        if "=" in l and key in values:
+            done.add(key)
+            if values[key] is not None:
+                out.append(f"{key}={values[key]}")
+            continue
+        out.append(l)
+    for key, v in values.items():  # clé absente du fichier : on l'ajoute dans sa section
+        if key not in done and v is not None:
+            sec = "[Volume]" if key == "MasterMute" else "[General]"
+            idx = out.index(sec) + 1 if sec in out else len(out)
+            out.insert(idx, f"{key}={v}")
+    open(GAME_CFG, "w", encoding="utf-8").write("\n".join(out) + "\n")
+
+
+def replay_settings_on():
+    """Passe le jeu en fenêtré sans bordure ; garde le réglage d'origine pour le remettre ensuite."""
+    lines = _cfg_read()
+    backup = json.load(open(SETTINGS_BACKUP)) if os.path.exists(SETTINGS_BACKUP) else {}
+    if os.path.exists(OLD_WINDOW_BACKUP):  # sauvegarde laissée par une ancienne version du script
+        backup.setdefault("WindowMode", open(OLD_WINDOW_BACKUP).read().strip() or None)
+        os.remove(OLD_WINDOW_BACKUP)
+    change = {}
+    for key, v in REPLAY_SETTINGS.items():
+        cur = _cfg_get(lines, key)
+        if cur != v:
+            backup.setdefault(key, cur)  # après un arrêt brutal, la valeur d'origine est déjà sauvegardée
+            change[key] = v
+    save_json(SETTINGS_BACKUP, backup)
+    if change:
+        _cfg_write(change)
+        log("Jeu passé en fenêtré sans bordure le temps de l'enregistrement (son coupé dans Windows)")
+
+
+def replay_settings_off():
+    """Remet les réglages d'origine du jeu (affichage, son)."""
+    backup = json.load(open(SETTINGS_BACKUP)) if os.path.exists(SETTINGS_BACKUP) else {}
+    if os.path.exists(OLD_WINDOW_BACKUP):
+        backup.setdefault("WindowMode", open(OLD_WINDOW_BACKUP).read().strip() or None)
+    if backup:
+        _cfg_write(backup)
+        log("Réglages du jeu remis : " + ", ".join(f"{k}={v}" for k, v in backup.items()))
+    for f in (SETTINGS_BACKUP, OLD_WINDOW_BACKUP):
+        if os.path.exists(f):
+            os.remove(f)
 
 
 
@@ -402,6 +441,103 @@ def game_image():
 
 
 GAME_EXE = "League of Legends.exe"
+
+
+# --------------------------------------------------------------------------- #
+# Son : coupé dans le mélangeur de volume de Windows, pour le seul processus du replay (aucun réglage du jeu touché,
+# rien à remettre à la fin : la coupure disparaît avec le processus)
+# --------------------------------------------------------------------------- #
+ole32 = ctypes.windll.ole32
+HRESULT = ctypes.c_long
+
+
+class GUID(ctypes.Structure):
+    _fields_ = [("a", ctypes.c_uint32), ("b", ctypes.c_uint16), ("c", ctypes.c_uint16), ("d", ctypes.c_ubyte * 8)]
+
+    def __init__(self, s):
+        h = s.strip("{}").replace("-", "")
+        super().__init__(int(h[:8], 16), int(h[8:12], 16), int(h[12:16], 16),
+                         (ctypes.c_ubyte * 8)(*bytes.fromhex(h[16:])))
+
+
+CLSID_MMDeviceEnumerator = GUID("BCDE0395-E52F-467C-8E3D-C4579291692E")
+IID_IMMDeviceEnumerator = GUID("A95664D2-9614-4F35-A746-DE8DB63617E6")
+IID_IAudioSessionManager2 = GUID("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F")
+IID_IAudioSessionControl2 = GUID("BFB7FF88-7239-4FC9-8FA2-07C950BE9C6D")
+IID_ISimpleAudioVolume = GUID("87CE5498-68D6-44E5-9215-6DA47EF883D8")
+
+
+def _call(obj, index, *args, argtypes=()):
+    """Appelle la méthode n° index de la table virtuelle d'un objet COM."""
+    vtbl = ctypes.cast(obj, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p)))[0]
+    fn = ctypes.WINFUNCTYPE(HRESULT, ctypes.c_void_p, *argtypes)(vtbl[index])
+    hr = fn(obj, *args)
+    if hr < 0:
+        raise OSError(f"COM 0x{hr & 0xFFFFFFFF:08X}")
+    return hr
+
+
+def _release(obj):
+    if obj:
+        vtbl = ctypes.cast(obj, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p)))[0]
+        ctypes.WINFUNCTYPE(ctypes.c_ulong, ctypes.c_void_p)(vtbl[2])(obj)
+
+
+def _qi(obj, iid):
+    out = ctypes.c_void_p()
+    _call(obj, 0, ctypes.byref(iid), ctypes.byref(out), argtypes=(ctypes.POINTER(GUID), ctypes.POINTER(ctypes.c_void_p)))
+    return out
+
+
+def mute_pids(pids, mute=True):
+    """Coupe (ou remet) le son des sessions audio des processus pids, sur toutes les sorties actives. Renvoie le nombre."""
+    pids, n = set(pids), 0
+    ole32.CoInitialize(None)
+    enum = ctypes.c_void_p()
+    ole32.CoCreateInstance(ctypes.byref(CLSID_MMDeviceEnumerator), None, 23, ctypes.byref(IID_IMMDeviceEnumerator),
+                           ctypes.byref(enum))
+    coll = ctypes.c_void_p()
+    _call(enum, 3, 0, 1, ctypes.byref(coll), argtypes=(ctypes.c_int, wintypes.DWORD, ctypes.POINTER(ctypes.c_void_p)))
+    count = wintypes.UINT()
+    _call(coll, 3, ctypes.byref(count), argtypes=(ctypes.POINTER(wintypes.UINT),))
+    for i in range(count.value):
+        dev, mgr, senum = ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_void_p()
+        try:
+            _call(coll, 4, i, ctypes.byref(dev), argtypes=(wintypes.UINT, ctypes.POINTER(ctypes.c_void_p)))
+            _call(dev, 3, ctypes.byref(IID_IAudioSessionManager2), 23, None, ctypes.byref(mgr),
+                  argtypes=(ctypes.POINTER(GUID), wintypes.DWORD, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)))
+            _call(mgr, 5, ctypes.byref(senum), argtypes=(ctypes.POINTER(ctypes.c_void_p),))
+            ns = ctypes.c_int()
+            _call(senum, 3, ctypes.byref(ns), argtypes=(ctypes.POINTER(ctypes.c_int),))
+            for j in range(ns.value):
+                ctl = ctypes.c_void_p()
+                _call(senum, 4, j, ctypes.byref(ctl), argtypes=(ctypes.c_int, ctypes.POINTER(ctypes.c_void_p)))
+                ctl2 = vol = None
+                try:
+                    ctl2 = _qi(ctl, IID_IAudioSessionControl2)
+                    pid = wintypes.DWORD()
+                    _call(ctl2, 14, ctypes.byref(pid), argtypes=(ctypes.POINTER(wintypes.DWORD),))
+                    if pid.value in pids:
+                        vol = _qi(ctl, IID_ISimpleAudioVolume)
+                        _call(vol, 5, int(mute), None, argtypes=(wintypes.BOOL, ctypes.c_void_p))
+                        n += 1
+                finally:
+                    _release(vol); _release(ctl2); _release(ctl)
+        except OSError:
+            pass
+        finally:
+            _release(senum); _release(mgr); _release(dev)
+    _release(coll); _release(enum)
+    return n
+
+
+def mute_game():
+    try:
+        return mute_pids(game_pids())
+    except Exception:
+        return 0
+
+
 BUSY_PHASES = {"GameStart", "InProgress", "Reconnect"}
 
 
@@ -443,6 +579,40 @@ def close_replay(client):
     raise RuntimeError("impossible de fermer le replay précédent")
 
 
+HANG_LIMIT = 120   # secondes sans que le replay avance : le jeu est figé ou planté, on le ferme et on relance
+WATCH = {"on": False, "t": 0.0, "killed": False}
+
+
+def _watchdog():
+    """Surveille la lecture : si le temps du replay n'avance plus pendant HANG_LIMIT secondes, ferme le jeu.
+    Cela débloque aussi le script, qui peut rester coincé sur la capture d'image d'une fenêtre figée."""
+    while True:
+        time.sleep(5)
+        if not WATCH["on"] or time.time() - WATCH["t"] < HANG_LIMIT:
+            continue
+        try:
+            cfg = Client().get("/lol-replays/v1/configuration") or {}
+            if cfg.get("isPlayingGame"):  # jamais une vraie partie
+                WATCH["t"] = time.time()
+                continue
+        except Exception:
+            pass
+        pids = game_pids()
+        log(f"Le jeu ne répond plus depuis {HANG_LIMIT // 60} min : fermeture (processus {', '.join(map(str, pids)) or '-'})")
+        WATCH["killed"] = True
+        for pid in pids:
+            subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True)
+        WATCH["t"] = time.time()
+
+
+def watch(on):
+    """Allume / éteint la surveillance (le fil de surveillance est lancé au premier appel)."""
+    if not WATCH.get("thread"):
+        WATCH["thread"] = threading.Thread(target=_watchdog, daemon=True)
+        WATCH["thread"].start()
+    WATCH.update(on=on, t=time.time(), killed=False)
+
+
 def expected_players(client, gid):
     """Noms des joueurs d'après le fichier .rofl (None si illisible)."""
     st = rofl_stats(client, gid)
@@ -471,6 +641,7 @@ def launch_replay(client, gid):
         time.sleep(3)
         got = {p["riotIdGameName"] for p in rget("/liveclientdata/playerlist")}
         if len(game_pids()) == 1 and (not want or got == want):
+            mute_game()
             return length
         log(f"{gid} : le jeu a ouvert une autre partie ou un 2e replay (essai {attempt + 1}/3), on ferme tout et on relance")
     raise RuntimeError("le jeu n'ouvre pas la bonne partie")
@@ -612,12 +783,25 @@ def record(gid, length, speed, tag=""):
     setup_camera()
     time.sleep(1)
     rpost("/replay/playback", {"paused": False, "speed": speed})
+    watch(True)  # plus de HANG_LIMIT s sans avancer : le jeu est fermé, et la partie relancée là où elle en était
+    try:
+        return _record_loop(gid, length, speed, tag, part, part_path)
+    finally:
+        watch(False)
+
+
+def _record_loop(gid, length, speed, tag, part, part_path):
     last_t, last_save, stall, fails = -1, time.time(), time.time(), 0
     while True:
         try:
             s = sample()
             fails = 0
-        except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as e:
+        except (urllib.error.URLError, TimeoutError, ConnectionError, OSError, RuntimeError) as e:
+            if WATCH["killed"]:
+                save_json(part_path, part)
+                raise RuntimeError(f"jeu figé ou planté pendant {HANG_LIMIT // 60} min, fermé : on relance la partie")
+            if isinstance(e, RuntimeError):
+                raise
             fails += 1  # le jeu peut ramer quelques secondes en fin de partie : on patiente
             if fails >= 4:
                 save_json(part_path, part)
@@ -625,11 +809,17 @@ def record(gid, length, speed, tag=""):
             time.sleep(5)
             continue
         if s["t"] - last_t >= 0.5:
-            part["samples"].append(s); last_t = s["t"]; stall = time.time()
+            part["samples"].append(s); last_t = s["t"]; stall = time.time(); WATCH["t"] = time.time()
+            recent = part["samples"][-60:]
+            if len(recent) == 60 and not any(v["pos"] for x in recent for v in x["champs"].values()):
+                # aucune position de champion depuis ~1 min : enregistrement inutilisable, on le refera
+                os.remove(part_path) if os.path.exists(part_path) else None
+                raise RuntimeError("positions des champions absentes, enregistrement recommencé")
         if time.time() - last_save > 15:
             merge_events(part["events"], rget("/liveclientdata/eventdata").get("Events", []))
             save_json(part_path, part); last_save = time.time()
             setup_camera()  # au cas où un réglage aurait été changé à la main
+            mute_game()
             log(f"{tag}{gid} : {int(last_t) // 60}:{int(last_t) % 60:02d} / {int(length) // 60}:{int(length) % 60:02d}")
         if last_t >= length - 1.5:
             break
@@ -637,8 +827,9 @@ def record(gid, length, speed, tag=""):
             pb = rget("/replay/playback")
             if pb["paused"]:
                 rpost("/replay/playback", {"paused": False, "speed": speed}); stall = time.time()
-            else:
-                break  # le temps n'avance plus : fin du replay
+            elif last_t >= length - 60:
+                break  # le temps n'avance plus tout près de la fin : fin du replay
+            # sinon le replay est figé en pleine partie : la surveillance fermera le jeu au bout de HANG_LIMIT s
     merge_events(part["events"], rget("/liveclientdata/eventdata").get("Events", []))
     part["length"] = length
     save_json(part_path, part)
@@ -715,12 +906,15 @@ def finalize(client, gid, info, part):
            "wards": wards, "kills": kills, "events": sorted(other, key=lambda o: o["t"]), "rofl_stats": stats}
     save_json(os.path.join(OUT, f"{gid}.json"), res)
     os.remove(os.path.join(OUT, f"{gid}.partiel.json"))
-    if stats:  # contrôle : wards détectées / wards posées d'après le fichier (hors objets : champignons de Teemo…)
-        import replays_site
-        placed = sum(int(p.get("WARD_PLACED", 0)) for p in stats)
-        kept = replays_site.clean_wards(res)
-        extra = f" (+{len(wards) - len(kept)} objets écartés : champignons, pièges…)" if len(kept) < len(wards) else ""
-        log(f"{gid} : {len(kept)} wards détectées sur {placed} posées{extra}, {len(kills)} kills")
+    # contrôle : wards retrouvées / wards posées d'après la timeline Riot (téléchargée ici avec la clé de key.txt)
+    import replays_site
+    if replays_site.fetch_riot(gid):
+        kept, placed = replays_site.match_wards(res, replays_site.riot_files(gid))
+        log(f"{gid} : {len(kept)} wards retrouvées sur {placed} posées (timeline Riot), "
+            f"{len(wards) - len(kept)} barres écartées (objets : âmes de Senna, champignons…), {len(kills)} kills")
+    else:
+        log(f"{gid} : timeline Riot non téléchargée (clé API expirée ?) : les wards seront triées plus tard, "
+            f"au prochain « python replays_site.py » avec une clé valide")
 
 
 # --------------------------------------------------------------------------- #
@@ -780,7 +974,7 @@ def main():
         status(prog, client, scope)
         return
     ensure_replay_api()
-    window_mode_on()
+    replay_settings_on()
     if a.carte:
         capture_map(client, prog)
         return
@@ -858,8 +1052,8 @@ if __name__ == "__main__":
         print("\nArrêté. Relance le script pour reprendre où il en était.")
     finally:
         try:  # fermer le replay en cours (jamais une vraie partie), puis remettre le réglage d'affichage d'origine
-            if os.path.exists(WINDOW_BACKUP):
+            if os.path.exists(SETTINGS_BACKUP) or os.path.exists(OLD_WINDOW_BACKUP):
                 close_replay(Client())
-                window_mode_off()
+                replay_settings_off()
         except Exception as e:
-            print(f"Réglage d'affichage non remis ({e}) : il le sera au prochain arrêt du script.")
+            print(f"Réglages du jeu non remis ({e}) : ils le seront au prochain arrêt du script.")
