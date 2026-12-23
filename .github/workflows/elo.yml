@@ -1,0 +1,41 @@
+# Chaque jour, note le rang SoloQ / Flex des joueurs dans site/elo.json (frise des élos de la page Joueurs).
+# La clé Riot est lue dans le secret RIOT_API_KEY du dépôt (Settings > Secrets and variables > Actions).
+# Le commit déclenche le redéploiement automatique sur Render.
+name: Élos du jour
+
+on:
+  schedule:
+    - cron: "0 5 * * *"   # 6 h à Paris l'hiver (GitHub peut décaler de quelques minutes)
+  workflow_dispatch:       # bouton « Run workflow » pour lancer à la main
+
+permissions:
+  contents: write
+
+concurrency:
+  group: elo
+  cancel-in-progress: false
+
+jobs:
+  elo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install requests
+      - name: Récupère les élos
+        env:
+          RIOT_API_KEY: ${{ secrets.RIOT_API_KEY }}
+          PYTHONIOENCODING: utf-8
+        run: python elo.py
+      - name: Enregistre dans le dépôt
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add site/elo.json
+          if git diff --cached --quiet; then echo "Rien de nouveau"; exit 0; fi
+          git commit -m "Élos du $(date -u +%F)"
+          git pull --rebase
+          git push

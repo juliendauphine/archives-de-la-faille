@@ -77,11 +77,113 @@ function players(D){
     app.querySelectorAll('th.s').forEach(th=>th.onclick=()=>{const k=th.dataset.k;if(k===key)dir=-dir;else{key=k;dir=k==='p'?1:-1}draw()});
     $('#r').onchange=e=>{role=e.target.value;draw()};
   };draw();
+  eloSection(D);
   vnIndex().then(idx=>{
     A.forEach(a=>{if(a.pos==null)return;const mine=idx.joueurs[a.p]||{},i=VNK.indexOf('vn');
       const v=[...srcRows(D,a.p,a.pos,'soloq'),...srcRows(D,a.p,a.pos,'flex')].map(r=>mine[r.game]?.[i]).filter(x=>x!=null);
       a.vn=v.length?v.reduce((x,y)=>x+y,0)/v.length:null;a.vnN=v.length});
     vnOk=true;draw()}).catch(e=>{console.error(e);vnOk=false;draw()});
+}
+
+// ——— Frise des élos (site/elo.json, un point par jour noté par elo.py) ———
+const TIERS=['IRON','BRONZE','SILVER','GOLD','PLATINUM','EMERALD','DIAMOND','MASTER','GRANDMASTER','CHALLENGER'];
+const TIER_FR={IRON:'Fer',BRONZE:'Bronze',SILVER:'Argent',GOLD:'Or',PLATINUM:'Platine',EMERALD:'Émeraude',DIAMOND:'Diamant',MASTER:'Maître',GRANDMASTER:'Grand Maître',CHALLENGER:'Challenger'};
+const TIER_COL={IRON:'#7d726c',BRONZE:'#b0714f',SILVER:'#9aa7b4',GOLD:'#d8a93f',PLATINUM:'#3fb2a2',EMERALD:'#2fb86b',DIAMOND:'#6a8bff',MASTER:'#b066e6',GRANDMASTER:'#e2504b',CHALLENGER:'#f0c84a'};
+const ELO_COL=['#5b9bf0','#ef6b61','#4cc58a','#e0b75a','#b07cf0','#f0924c','#45c7d8','#e870b0','#a6c95a','#c2a98c'];
+const ROMAN=['','I','II','III','IV'];
+// échelle continue : Fer IV 0 LP = 0, +100 par division ; Maître et au-dessus = 2800 + LP
+const eloScore=(t,d,lp)=>{const i=TIERS.indexOf(t);return i>=7?2800+lp:i*400+(4-d)*100+lp};
+const eloTxt=(t,d,lp)=>TIER_FR[t]+(TIERS.indexOf(t)>=7?'':' '+ROMAN[d])+' · '+lp+' LP';
+const eloDay=s=>new Date(s+'T12:00:00');
+const eloFmt=(s,y)=>eloDay(s).toLocaleDateString('fr-FR',y?{day:'numeric',month:'long',year:'numeric'}:{day:'numeric',month:'short'});
+function eloSection(D){
+  let sec=$('#elo');
+  if(!sec){sec=document.createElement('section');sec.id='elo';sec.className='elo';app.after(sec)}
+  fetch('elo.json').then(r=>{if(!r.ok)throw 0;return r.json()}).then(E=>eloDraw(sec,D,E)).catch(()=>sec.remove());
+}
+function eloDraw(sec,D,E){
+  let queue='soloq',period=0,focus=null;  // period : nombre de jours affichés (0 = toute la saison)
+  const order=[...D.tracked,...Object.keys(E.players).filter(p=>!D.tracked.includes(p))];
+  const color={};order.forEach((p,i)=>color[p]=ELO_COL[i%ELO_COL.length]);
+  const draw=()=>{
+    const all=[...new Set(order.flatMap(p=>(E.players[p]?.[queue]||[]).map(x=>x[0])))].sort();
+    const last=all[all.length-1];
+    const from=period&&last?new Date(eloDay(last)-(period-1)*864e5).toISOString().slice(0,10):all[0];
+    const days=all.filter(d=>d>=from);
+    const S=order.map(p=>{const pts=(E.players[p]?.[queue]||[]).filter(x=>x[0]>=from).map(x=>({d:x[0],t:x[1],div:x[2],lp:x[3],w:x[4],l:x[5],s:eloScore(x[1],x[2],x[3])}));
+      return pts.length?{p,pts,c:color[p],cur:pts[pts.length-1],delta:pts[pts.length-1].s-pts[0].s}:null}).filter(Boolean).sort((a,b)=>b.cur.s-a.cur.s);
+    const none=order.filter(p=>!S.some(s=>s.p===p));
+    const qBtn=(k,l)=>'<button data-q="'+k+'" class="'+(queue===k?'on':'')+'">'+l+'</button>';
+    const pBtn=(n,l)=>'<button data-d="'+n+'" class="'+(period===n?'on':'')+'">'+l+'</button>';
+    let h='<div class="elo-head"><h2>Évolution des élos</h2><div class="bar">'+qBtn('soloq','SoloQ')+qBtn('flex','Flex')+'<span class="elo-sep"></span>'+pBtn(7,'7 j')+pBtn(30,'30 j')+pBtn(0,'Saison')+'</div></div>';
+    if(!S.length){sec.innerHTML=h+'<p class="empty">Aucun joueur classé en '+(queue==='soloq'?'SoloQ':'Flex')+' pour le moment.</p>';bind();return}
+    // podium du moment
+    const best=S[0],up=days.length>1?[...S].sort((a,b)=>b.delta-a.delta)[0]:null,down=days.length>1?[...S].sort((a,b)=>a.delta-b.delta)[0]:null;
+    const kpi=(lab,s,val,cls)=>'<div class="elo-kpi"><small>'+lab+'</small><b style="color:'+s.c+'">'+esc(s.p.split('#')[0])+'</b><span class="'+(cls||'')+'">'+val+'</span></div>';
+    const dl=v=>(v>0?'+':v<0?'−':'±')+Math.abs(v)+' LP';
+    h+='<div class="elo-kpis">'+kpi('Plus haut classé',best,eloTxt(best.cur.t,best.cur.div,best.cur.lp))+
+      (up&&up.delta>0?kpi('Meilleure progression',up,dl(up.delta),'up'):'')+(down&&down.delta<0?kpi('Plus forte baisse',down,dl(down.delta),'dn'):'')+'</div>';
+    // géométrie : une barre horizontale de rangs, chaque joueur placé à son rang du jour
+    const nar=sec.clientWidth<720,W=Math.max(300,sec.clientWidth-62),L=nar?14:24,R=L,pw=W-L-R,BY=nar?32:40,BH=nar?24:32,BC=BY+BH/2;
+    const sc=S.flatMap(s=>s.pts.map(x=>x.s));
+    let lo=Math.floor(Math.min(...sc)/400)*400,hi=Math.ceil((Math.max(...sc)+1)/400)*400;
+    if(hi-lo<800)hi=lo+800;
+    const X=v=>+(L+(v-lo)/(hi-lo)*pw).toFixed(1),dW=100/(hi-lo)*pw;  // dW : largeur d'une division
+    let g='<defs><clipPath id="elobar"><rect x="'+L+'" y="'+BY+'" width="'+pw+'" height="'+BH+'" rx="'+BH/2+'"/></clipPath></defs><g clip-path="url(#elobar)">';
+    let tl='';
+    for(let v=lo;v<hi;v+=400){
+      const ti=Math.min(7,v/400|0),t=TIERS[ti],c=TIER_COL[t],x1=X(v),x2=X(ti>=7?hi:v+400);
+      g+='<rect x="'+x1+'" y="'+BY+'" width="'+(x2-x1)+'" height="'+BH+'" fill="'+c+'" fill-opacity=".32"/><rect x="'+x1+'" y="'+BY+'" width="'+(x2-x1)+'" height="3" fill="'+c+'" fill-opacity=".9"/>';
+      if(ti<7)for(let k=0;k<4;k++){const dx=X(v+k*100);
+        if(k)g+='<line x1="'+dx+'" x2="'+dx+'" y1="'+(BY+6)+'" y2="'+(BY+BH)+'" stroke="var(--panel)" stroke-width="1.5"/>';
+        if(dW>=26)g+='<text x="'+(dx+dW/2)+'" y="'+(BY+BH/2+6)+'" text-anchor="middle" class="elo-div">'+ROMAN[4-k]+'</text>'}
+      g+='<line x1="'+x1+'" x2="'+x1+'" y1="'+BY+'" y2="'+(BY+BH)+'" stroke="var(--panel)" stroke-width="3"/>';
+      const nm=ti>=7?'Maître+':TIER_FR[t];
+      tl+='<text x="'+((x1+x2)/2)+'" y="'+(BY-10)+'" text-anchor="middle" class="elo-tier" fill="'+c+'">'+(nar&&x2-x1<64?nm.slice(0,3):nm)+'</text>';
+      if(ti>=7)break;
+    }
+    g+='</g>'+tl;
+    // trajet depuis le début de la période (trait du point de départ au rang du jour)
+    const moved=days.length>1;
+    if(moved)g+=S.map(s=>{const a=X(s.pts[0].s),b=X(s.cur.s);if(Math.abs(b-a)<2)return '';
+      return '<g class="elo-s elo-trail" data-p="'+esc(s.p)+'"><line x1="'+a+'" x2="'+b+'" y1="'+BC+'" y2="'+BC+'" stroke="'+s.c+'" stroke-width="4" stroke-linecap="round" stroke-opacity=".75"/>'+
+        '<circle cx="'+a+'" cy="'+BC+'" r="4" fill="var(--panel)" stroke="'+s.c+'" stroke-width="2"/></g>'}).join('');
+    // étiquettes sous la barre, réparties sur plusieurs lignes pour ne pas se chevaucher
+    const fz=nar?12:14,lanes=[],LG=nar?20:22,LY=BY+BH+(nar?24:30);
+    const lab=S.map(s=>{const x=X(s.cur.s),nm=s.p.split('#')[0],w=nm.length*fz*.56+6;
+      const cx=Math.max(L+w/2,Math.min(W-R-w/2,x));return {s,x,cx,nm,w}}).sort((a,b)=>a.x-b.x);
+    lab.forEach(o=>{let k=lanes.findIndex(e=>e+8<o.cx-o.w/2);if(k<0){k=lanes.length;lanes.push(0)}lanes[k]=o.cx+o.w/2;o.y=LY+k*LG});
+    const H=LY+(lanes.length-1)*LG+12;
+    g+=lab.map(o=>'<g class="elo-s elo-mk" data-p="'+esc(o.s.p)+'"><line x1="'+o.x+'" x2="'+o.cx+'" y1="'+(BC+(nar?8:11))+'" y2="'+(o.y-fz)+'" stroke="'+o.s.c+'" stroke-opacity=".55"/>'+
+      '<text x="'+o.cx+'" y="'+o.y+'" text-anchor="middle" fill="'+o.s.c+'" font-size="'+fz+'" font-weight="700">'+esc(o.nm)+'</text>'+
+      '<circle cx="'+o.x+'" cy="'+BC+'" r="'+(nar?8:11)+'" fill="'+o.s.c+'" stroke="var(--panel)" stroke-width="2.5"/></g>').join('');
+    h+='<div class="elo-box"><div class="elo-plot"><svg class="chartsvg elo-svg" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Rang actuel des joueurs, de Fer à Challenger">'+g+'</svg><div class="elo-tip" hidden></div></div>'+
+      '<div class="elo-leg">'+S.map((s,i)=>'<button class="elo-chip elo-s" data-p="'+esc(s.p)+'"><i style="background:'+s.c+'"></i><span class="elo-rk">'+(i+1)+'</span><span class="elo-nm">'+esc(s.p.split('#')[0])+'</span><span class="elo-r" style="color:'+TIER_COL[s.cur.t]+'">'+eloTxt(s.cur.t,s.cur.div,s.cur.lp)+'</span>'+
+        (moved?'<span class="'+(s.delta>0?'up':s.delta<0?'dn':'')+'">'+(s.delta>0?'▲ ':s.delta<0?'▼ ':'')+dl(s.delta)+'</span>':'<span class="elo-wr">'+s.cur.w+' V · '+s.cur.l+' D</span>')+'</button>').join('')+'</div></div>'+
+      '<p class="legend">Rangs du '+eloFmt(last,1)+'. '+(moved?'Le trait part du rang du '+eloFmt(days[0],1)+' (petit rond) et va jusqu’au rang du jour. ':'Les rangs sont relevés chaque matin depuis le '+eloFmt(days[0],1)+' : avec 7 j, 30 j ou Saison, un trait montrera bientôt d’où vient chaque joueur. ')+
+      'Survole un joueur pour le détail ; clique dessus pour le mettre en avant.'+(none.length?' Pas classé'+(none.length>1?'s':'')+' en '+(queue==='soloq'?'SoloQ':'Flex')+' : '+none.map(p=>esc(p.split('#')[0])).join(', ')+'.':'')+'</p>';
+    sec.innerHTML=h;bind();
+    // mise en avant d'un joueur
+    const hl=()=>sec.querySelectorAll('.elo-s').forEach(e=>e.classList.toggle('dim',!!focus&&e.dataset.p!==focus));
+    sec.querySelectorAll('.elo-s').forEach(e=>e.onclick=()=>{focus=focus===e.dataset.p?null:e.dataset.p;hl()});hl();
+    // bulle au survol d'un joueur sur la barre
+    const svg=sec.querySelector('svg'),tip=sec.querySelector('.elo-tip');
+    sec.querySelectorAll('.elo-mk').forEach(e=>{const s=S.find(x=>x.p===e.dataset.p);
+      e.onpointerenter=()=>{const c=s.cur,n=c.w+c.l,b=svg.getBoundingClientRect(),px=X(c.s)/W*b.width;
+        tip.innerHTML='<b style="color:'+s.c+'">'+esc(s.p.split('#')[0])+'</b><div class="elo-tip1"><em style="color:'+TIER_COL[c.t]+'">'+eloTxt(c.t,c.div,c.lp)+'</em>'+
+          (moved?'<small class="'+(s.delta>0?'up':s.delta<0?'dn':'')+'">'+dl(s.delta)+' depuis le '+eloFmt(days[0])+'</small>':'')+'</div>'+
+          '<div class="elo-tip1"><span>'+c.w+' V · '+c.l+' D</span><small>'+(n?Math.round(100*c.w/n)+' % de victoires':'')+'</small></div>';
+        tip.hidden=false;const tw=tip.offsetWidth;tip.style.left=Math.max(0,Math.min(b.width-tw,px-tw/2))+'px';tip.style.top=(BY+BH+8)+'px'};
+      e.onpointerleave=()=>{tip.hidden=true}});
+  };
+  const bind=()=>{
+    sec.querySelectorAll('button[data-q]').forEach(b=>b.onclick=()=>{queue=b.dataset.q;draw()});
+    sec.querySelectorAll('button[data-d]').forEach(b=>b.onclick=()=>{period=+b.dataset.d;draw()});
+  };
+  draw();
+  // redessine quand la largeur change (téléphone tourné, fenêtre redimensionnée)
+  let lastW=sec.clientWidth;
+  addEventListener('resize',()=>{const w=sec.clientWidth;if(w!==lastW&&(w<720||lastW<720)){lastW=w;draw()}else lastW=w});
 }
 
 function records(D){
