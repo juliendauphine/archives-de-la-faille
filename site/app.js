@@ -40,6 +40,8 @@ function summ(R){
 function agg(D){
   const m={};D.rows.forEach(r=>(m[r.p+'|'+r.pos]??=[]).push(r));
   const out=Object.values(m).map(R=>({p:R[0].p,pos:R[0].pos,...summ(R)}));
+  // rôles de players.txt sans partie dans le dossier : une ligne quand même (Note Vanilla tirée de la SoloQ / Flex)
+  D.tracked.forEach(p=>(D.roles[p]||[]).forEach(pos=>{if(!out.some(o=>o.p===p&&o.pos===pos))out.push({p,pos,n:0,wr:null})}));
   D.tracked.forEach(p=>{if(!out.some(o=>o.p===p))out.push({p,pos:null,n:0,wr:null})});
   return out;
 }
@@ -63,17 +65,21 @@ function players(D){
   const vnCell=r=>{
     if(r.pos==null||vnOk===false)return '<td>–</td>';
     if(vnOk===null)return '<td style="color:var(--mute)">…</td>';
-    return r.vn==null?'<td>–</td>':'<td title="'+plural(r.vnN,'partie notée')+' (SoloQ / Flex de la saison)" style="color:'+vnc(r.vn)+';font-weight:700">'+num(r.vn)+'</td>'};
+    if(r.vn==null)return '<td>–</td>';
+    // moins de VN_SUR parties notées à ce rôle : note encore incertaine, grisée et précédée de « ~ »
+    return r.vnN<VN_SUR?'<td class="vn-unsure" title="'+plural(r.vnN,'partie notée')+' seulement (SoloQ + Flex de la saison à ce rôle) : note encore incertaine (moins de '+VN_SUR+')" style="color:'+vnc(r.vn)+'">~'+num(r.vn)+'</td>'
+      :'<td title="'+plural(r.vnN,'partie notée')+' (SoloQ + Flex de la saison à ce rôle)" style="color:'+vnc(r.vn)+';font-weight:700">'+num(r.vn)+'</td>'};
+  const th=(k,t,tip)=>'<th class="s'+(key===k?' cur':'')+'" data-k="'+k+'"'+(tip?' title="'+tip+'"':'')+'>'+t+(key===k?(dir<0?' ▾':' ▴'):'')+'</th>';
   const draw=()=>{
     const roles=RORD.filter(r=>A.some(a=>a.pos===r));
     let R=A.filter(a=>!role||a.pos===role);
     R=[...R].sort((a,b)=>key==='p'?(a.p.localeCompare(b.p)||RORD.indexOf(a.pos)-RORD.indexOf(b.pos))*dir:dir*((b[key]??-1e9)-(a[key]??-1e9))*-1);
     app.innerHTML='<h1>Joueurs</h1><div class="bar"><label>Rôle <select id="r"><option value="">Tous</option>'+roles.map(r=>'<option value="'+r+'"'+(r===role?' selected':'')+'>'+ROLES[r]+'</option>').join('')+'</select></label></div>'+
-    '<div class="scroll"><table><thead><tr><th class="s'+(key==='p'?' cur':'')+'" data-k="p">Joueur</th><th>Rôle</th><th class="s'+(key==='vn'?' cur':'')+'" data-k="vn" title="Moyenne de la Note Vanilla de ses parties SoloQ / Flex notées à ce rôle (61 = attendu)">Note Vanilla'+(key==='vn'?(dir<0?' ▾':' ▴'):'')+'</th>'+cols.map(c=>'<th class="s'+(c[0]===key?' cur':'')+'" data-k="'+c[0]+'">'+c[1]+(c[0]===key?(dir<0?' ▾':' ▴'):'')+'</th>').join('')+'</tr></thead><tbody>'+
+    '<div class="scroll"><table><thead><tr><th class="s'+(key==='p'?' cur':'')+'" data-k="p">Joueur</th><th>Rôle</th>'+th('vn','Note Vanilla','Moyenne de la Note Vanilla de ses parties SoloQ / Flex notées à ce rôle (61 = attendu)')+cols.map(c=>'<th class="s'+(c[0]===key?' cur':'')+'" data-k="'+c[0]+'">'+c[1]+(c[0]===key?(dir<0?' ▾':' ▴'):'')+'</th>').join('')+'</tr></thead><tbody>'+
     R.map(r=>'<tr><td><a class="pl" href="player?p='+encodeURIComponent(r.p)+(r.pos==null?'':'&r='+r.pos)+'"'+(r.pos==null?' title="Aucune partie dans le dossier : page basée sur la SoloQ / Flex de la saison"':'')+'>'+who(r.p)+'</a></td><td>'+(r.pos==null?'–':roleName(r.pos))+'</td>'+vnCell(r)+cols.map(c=>{
       const k=c[0],st=k==='n'||!r.n?'':(H[r.pos||'']?.[k]?.(r[k])||'');
       return '<td style="'+st+'">'+(k==='n'?r.n:fs(r[k],c))+'</td>'}).join('')+'</tr>').join('')+
-    '</tbody></table></div><p class="legend">Une ligne par joueur et par rôle joué. Les couleurs comparent chaque stat entre joueurs du même rôle (rouge = plus bas, bleu = plus haut, doré = meilleur). Les stats @15 ne comptent que les parties de 15 min ou plus avec timeline. KDA = total (K+A) / total des morts.'+(SOLO.size?' Joueur seul à son rôle (pas de comparaison possible entre nous) : comparé aux joueurs Émeraude de ce rôle, sans doré (bleu = au-dessus de leur moyenne, rouge = en dessous ; victoires, écart d’or, kills et dégâts @15 non colorés, faute de référence).':'')+' Note Vanilla : moyenne de ses parties SoloQ / Flex notées à ce rôle, sur 100 (61 = attendu ; vert dès 70, bleu dès 55, or dès 40, rouge en dessous).</p>';
+    '</tbody></table></div><p class="legend">Une ligne par joueur et par rôle (joué dans le dossier ou indiqué dans la liste des joueurs ; à 0 partie, seule la Note Vanilla est remplie). Les couleurs comparent chaque stat entre joueurs du même rôle (rouge = plus bas, bleu = plus haut, doré = meilleur). Les stats @15 ne comptent que les parties de 15 min ou plus avec timeline. KDA = total (K+A) / total des morts.'+(SOLO.size?' Joueur seul à son rôle (pas de comparaison possible entre nous) : comparé aux joueurs Émeraude de ce rôle, sans doré (bleu = au-dessus de leur moyenne, rouge = en dessous ; victoires, écart d’or, kills et dégâts @15 non colorés, faute de référence).':'')+' Note Vanilla : moyenne de ses parties SoloQ / Flex notées à ce rôle, sur 100 (61 = attendu ; vert dès 70, bleu dès 55, or dès 40, rouge en dessous). Note grisée précédée de « ~ » : moins de '+VN_SUR+' parties notées à ce rôle (SoloQ + Flex), donc encore incertaine.</p>';
     app.querySelectorAll('th.s').forEach(th=>th.onclick=()=>{const k=th.dataset.k;if(k===key)dir=-dir;else{key=k;dir=k==='p'?1:-1}draw()});
     $('#r').onchange=e=>{role=e.target.value;draw()};
   };draw();
@@ -84,6 +90,7 @@ function players(D){
       a.vn=v.length?v.reduce((x,y)=>x+y,0)/v.length:null;a.vnN=v.length});
     vnOk=true;draw()}).catch(e=>{console.error(e);vnOk=false;draw()});
 }
+const VN_SUR=50;  // en dessous de ce nombre de parties notées, la note moyenne est affichée comme incertaine
 
 // ——— Frise des élos (site/elo.json, un point par jour noté par elo.py) ———
 const TIERS=['IRON','BRONZE','SILVER','GOLD','PLATINUM','EMERALD','DIAMOND','MASTER','GRANDMASTER','CHALLENGER'];

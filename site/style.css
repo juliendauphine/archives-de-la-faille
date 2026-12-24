@@ -705,3 +705,5 @@ html.bug-lock{overflow:hidden}
 svg.elo-svg{min-width:0}
 .elo-div{font:600 12px Rajdhani,system-ui,sans-serif;fill:var(--ink);opacity:.55;letter-spacing:.04em}
 .elo-mk{cursor:pointer}.elo-tip .elo-tip1{display:flex;justify-content:space-between;gap:14px}
+/* page Joueurs : Note Vanilla sur moins de 50 parties (grisée) */
+.vn-unsure{opacity:.55;font-style:italic;cursor:help}
