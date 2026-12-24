@@ -570,6 +570,7 @@ iframe.replay{display:block;width:100%;aspect-ratio:1280/780;max-height:calc(100
   .vn-ten{font-size:13px;table-layout:fixed}.vn-ten th,.vn-ten td{padding:6px 2px}
   .vn-ten th{white-space:normal;font-size:11px}.vn-ten thead th:first-child{width:37%}.vn-ten thead th:nth-child(2){width:18%}
   .vn-ten .ch{width:22px;height:22px;flex:none}.vn-ten .cell{gap:5px;max-width:100%}.vn-who>*{overflow:hidden;text-overflow:ellipsis}
+  .vn-ten .vn-btn{padding:0;border:0;gap:0}.vn-ten .vn-car{display:none}.vn-ten .dpm-score{min-width:26px;padding:1px 3px}
 }
 /* profil du joueur : radar de performance et jauges de style */
 .pf-cols{display:grid;grid-template-columns:1.15fr 1fr;gap:28px;margin-top:14px}

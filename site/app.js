@@ -521,9 +521,25 @@ function vnDetail(g,p){
     const T=g.joueurs.filter(j=>j.team===t);
     return '<tbody><tr class="vn-team"><th colspan="7" scope="rowgroup"><b style="color:var(--'+(t===100?'blue':'red')+')">'+(t===100?'Blue side':'Red side')+'</b> · <span class="'+(T[0].win?'win':'loss')+'">'+(T[0].win?'Victoire':'Défaite')+'</span></th></tr>'+
     T.map(j=>'<tr class="'+(j.nom===p?'tr':'')+(j.place_v3===1?' vn-best':'')+'"><td><span class="cell">'+img(j.champ,28)+'<span class="vn-who"><span>'+(j.nom?who(j.nom):'–')+'</span><small>'+cname(j.champ)+' · '+roleName(j.pos)+'</small></span></span></td>'+
-      '<td>'+j.k+' / '+j.d+' / '+j.a+'</td><td>'+num(j.note_15)+'</td><td>'+num(j.note_apres_15)+'</td><td>'+vnBadge(j.note_v3)+'</td>'+
-      '<td style="color:'+vnRelC(j.note_v3_relative)+'">'+vnRel(j.note_v3_relative)+'</td><td>'+vnPlace(j.place_v3)+'</td></tr>').join('')+'</tbody>'}).join('')+
-    '</table>'+(window.heimerBtn?heimerBtn(g.joueurs.find(j=>j.nom===p)):'')+'<p class="legend">Partie de '+mmss(g.duree_s)+'. Ligne surlignée : '+esc(p.split('#')[0])+'. Cadre doré : meilleur joueur de la partie.'+(g.joueurs.some(j=>j.note_apres_15==null)?' Moins de 18 min : pas de note après 15 min.':'')+'</p>';
+      '<td>'+j.k+' / '+j.d+' / '+j.a+'</td><td>'+num(j.note_15)+'</td><td>'+num(j.note_apres_15)+'</td>'+
+      '<td class="vn-c">'+(j.note_v3!=null?'<button class="vn-btn" data-j="'+g.joueurs.indexOf(j)+'" aria-expanded="false" title="Voir d’où vient cette note">'+vnBadge(j.note_v3)+'<span class="vn-car" aria-hidden="true">▾</span></button>':'–')+'</td>'+
+      '<td style="color:'+vnRelC(j.note_v3_relative)+'">'+vnRel(j.note_v3_relative)+'</td><td>'+vnPlace(j.place_v3)+'</td></tr>'+
+      (j.note_v3!=null?'<tr class="vn-why" hidden><td colspan="7"></td></tr>':'')).join('')+'</tbody>'}).join('')+
+    '</table><p class="legend">Partie de '+mmss(g.duree_s)+'. Ligne surlignée : '+esc(p.split('#')[0])+'. Cadre doré : meilleur joueur de la partie. Clique sur une note pour voir d’où elle vient.'+(g.joueurs.some(j=>j.note_apres_15==null)?' Moins de 18 min : pas de note après 15 min.':'')+'</p>';
+}
+// boutons « d'où vient la note » d'un tableau des 10 joueurs (vnDetail) ; celui du joueur p s'ouvre tout seul
+function vnWhyWire(cell,g,p){
+  cell.querySelectorAll('.vn-btn').forEach(btn=>{
+    btn.onclick=e=>{
+      e.stopPropagation();
+      const tr=btn.closest('tr'),row=tr.nextElementSibling,open=row.hidden;
+      row.hidden=!open;btn.setAttribute('aria-expanded',open);tr.classList.toggle('vn-on',open);
+      if(!open||row.firstElementChild.innerHTML)return;
+      const j=g.joueurs[+btn.dataset.j],put=F=>row.firstElementChild.innerHTML=vnWhy(j,F);
+      put(null);getProfil().then(put).catch(()=>{});   // poids par poste : profil.json
+    };
+    if(g.joueurs[+btn.dataset.j].nom===p)btn.click();
+  });
 }
 // A = toutes ses parties SoloQ / Flex au rôle, la plus récente d'abord ; N = celles qui ont une note
 function vnNotes(host,A,N,idx,p,role,qOf){
@@ -556,7 +572,7 @@ function vnNotes(host,A,N,idx,p,role,qOf){
       det.hidden=!open;b.setAttribute('aria-expanded',open);tr.classList.toggle('open',open);
       if(!open||cell.querySelector('table'))return;
       cell.innerHTML='<p class="legend">Chargement…</p>';
-      vnGame(id).then(g=>{cell.innerHTML=vnDetail(g,p)}).catch(e=>{console.error(e);cell.innerHTML='<p class="legend">Détail de la partie indisponible : referme puis rouvre la ligne pour réessayer.</p>'});
+      vnGame(id).then(g=>{cell.innerHTML=vnDetail(g,p);vnWhyWire(cell,g,p)}).catch(e=>{console.error(e);cell.innerHTML='<p class="legend">Détail de la partie indisponible : referme puis rouvre la ligne pour réessayer.</p>'});
     });
     const b=box.querySelector('.dpm-more');if(b)b.onclick=()=>{all=!all;draw()};
   };draw();
