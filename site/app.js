@@ -51,15 +51,21 @@ function players(D){
   const A=agg(D);
   if(!A.length){app.innerHTML='<p class="empty">Aucun joueur à afficher pour le moment.</p>';return}
   const cols=[['n','Parties',0],['wr','Victoires %',0],...S];
-  // seul joueur de son rôle : personne à qui le comparer chez nous, on le situe face aux joueurs Émeraude de ce rôle
-  // (benchmarks.json : moyenne Émeraude au milieu de l'échelle, min / max du ladder aux extrémités ; stats présentes dans RLAB seulement)
-  const heatEm=(role,k)=>{const b=BENCH[role],l=RLAB[k],mn=b?.min?.[l],mx=b?.max?.[l],av=b?.ranks?.Emerald?.[k];
-    if(mn==null||mx==null||av==null||!(mn<av&&av<mx))return null;
-    return v=>{if(v==null)return '';const t=v<av?.5*Math.max(0,(v-mn)/(av-mn)):.5+.5*Math.min(1,(v-av)/(mx-av));
-      return 'background:color-mix(in srgb,color-mix(in srgb,var(--blue) '+Math.round(t*100)+'%,var(--red)) 32%,transparent)'}};
-  const H={},SOLO=new Set();  // couleurs calculées par rôle ; SOLO : rôles comparés aux joueurs Émeraude
-  RORD.concat(['']).forEach(r=>{const g=A.filter(a=>a.n&&(a.pos||'')===r);H[r]={};if(r&&g.length===1)SOLO.add(r);
-    cols.slice(1).forEach(c=>H[r][c[0]]=(SOLO.has(r)&&heatEm(r,c[0]))||heat(g.map(a=>a[c[0]])))});
+  // couleurs : chaque case est située face à une même référence pour tous, jamais face aux autres joueurs du tableau
+  // (avec 2 ou 3 joueurs par rôle, comparer entre nous donnait un joueur tout doré et l'autre tout rouge).
+  // e = -1 (rouge plein) .. 0 (pas de couleur) .. +1 (bleu plein)
+  const tint=e=>{if(e==null||isNaN(e))return '';e=Math.max(-1,Math.min(1,e));if(Math.abs(e)<.08)return '';
+    return 'background:color-mix(in srgb,var(--'+(e>0?'blue':'red')+') '+Math.round(8+30*Math.abs(e))+'%,transparent)'};
+  // stats avec une moyenne Émeraude (benchmarks.json) : moyenne = neutre, min / max du ladder = couleur pleine
+  const vsEm=(pos,k,v)=>{const b=BENCH[pos],l=RLAB[k],mn=b?.min?.[l],mx=b?.max?.[l],av=b?.ranks?.Emerald?.[k];
+    if(v==null||mn==null||mx==null||av==null||!(mn<av&&av<mx))return null;return v<av?(v-av)/(av-mn):(v-av)/(mx-av)};
+  // stats sans moyenne Émeraude : référence fixe (victoires 50 %, écarts à 15 min 0) et écart qui donne la couleur pleine
+  const FIX={wr:[50,25],gd15:[0,1500],csd15:[0,20]},CS=['cs15','csd15','cspm'];
+  const cellTint=(r,k)=>{
+    if(k==='n'||!r.pos||r.n<MIN_COL)return '';                // trop peu de parties : pas de couleur
+    if(r.pos==='UTILITY'&&CS.includes(k))return '';             // un support n'a pas à farmer
+    if(FIX[k])return r[k]==null?'':tint((r[k]-FIX[k][0])/FIX[k][1]);
+    return tint(vsEm(r.pos,k,r[k]))};                           // kills et dégâts @15 : pas de référence, pas de couleur
   let vnOk=null;  // Note Vanilla : null = en chargement, false = indisponible, true = chargée dans A[i].vn
   // même calcul que la tuile Note Vanilla de la page joueur : moyenne des parties SoloQ / Flex notées à ce rôle
   const vnCell=r=>{
@@ -77,9 +83,9 @@ function players(D){
     app.innerHTML='<h1>Joueurs</h1><div class="bar"><label>Rôle <select id="r"><option value="">Tous</option>'+roles.map(r=>'<option value="'+r+'"'+(r===role?' selected':'')+'>'+ROLES[r]+'</option>').join('')+'</select></label></div>'+
     '<div class="scroll"><table><thead><tr><th class="s'+(key==='p'?' cur':'')+'" data-k="p">Joueur</th><th>Rôle</th>'+th('vn','Note Vanilla','Moyenne de la Note Vanilla de ses parties SoloQ / Flex notées à ce rôle (61 = attendu)')+cols.map(c=>'<th class="s'+(c[0]===key?' cur':'')+'" data-k="'+c[0]+'">'+c[1]+(c[0]===key?(dir<0?' ▾':' ▴'):'')+'</th>').join('')+'</tr></thead><tbody>'+
     R.map(r=>'<tr><td><a class="pl" href="player?p='+encodeURIComponent(r.p)+(r.pos==null?'':'&r='+r.pos)+'"'+(r.pos==null?' title="Aucune partie dans le dossier : page basée sur la SoloQ / Flex de la saison"':'')+'>'+who(r.p)+'</a></td><td>'+(r.pos==null?'–':roleName(r.pos))+'</td>'+vnCell(r)+cols.map(c=>{
-      const k=c[0],st=k==='n'||!r.n?'':(H[r.pos||'']?.[k]?.(r[k])||'');
+      const k=c[0],st=cellTint(r,k);
       return '<td style="'+st+'">'+(k==='n'?r.n:fs(r[k],c))+'</td>'}).join('')+'</tr>').join('')+
-    '</tbody></table></div><p class="legend">Une ligne par joueur et par rôle (joué dans le dossier ou indiqué dans la liste des joueurs ; à 0 partie, seule la Note Vanilla est remplie). Les couleurs comparent chaque stat entre joueurs du même rôle (rouge = plus bas, bleu = plus haut, doré = meilleur). Les stats @15 ne comptent que les parties de 15 min ou plus avec timeline. KDA = total (K+A) / total des morts.'+(SOLO.size?' Joueur seul à son rôle (pas de comparaison possible entre nous) : comparé aux joueurs Émeraude de ce rôle, sans doré (bleu = au-dessus de leur moyenne, rouge = en dessous ; victoires, écart d’or, kills et dégâts @15 non colorés, faute de référence).':'')+' Note Vanilla : moyenne de ses parties SoloQ / Flex notées à ce rôle, sur 100 (61 = attendu ; vert dès 70, bleu dès 55, or dès 40, rouge en dessous). Note grisée précédée de « ~ » : moins de '+VN_SUR+' parties notées à ce rôle (SoloQ + Flex), donc encore incertaine.</p>';
+    '</tbody></table></div><p class="legend">Une ligne par joueur et par rôle (joué dans le dossier ou indiqué dans la liste des joueurs ; à 0 partie, seule la Note Vanilla est remplie). Couleurs : chaque stat est comparée aux joueurs Émeraude du même rôle (bleu = au-dessus de leur moyenne, rouge = en dessous, plus foncé quand l’écart est grand). Victoires comparées à 50 %, écarts d’or et de CS @15 à 0 (bleu = devant son adversaire direct). Pas de couleur pour les kills et dégâts @15 (pas de référence Émeraude), pour les CS en Support, ni sur les lignes de moins de '+MIN_COL+' parties. Les stats @15 ne comptent que les parties de 15 min ou plus avec timeline. KDA = total (K+A) / total des morts.'+' Note Vanilla : moyenne de ses parties SoloQ / Flex notées à ce rôle, sur 100 (61 = attendu ; vert dès 70, bleu dès 55, or dès 40, rouge en dessous). Note grisée précédée de « ~ » : moins de '+VN_SUR+' parties notées à ce rôle (SoloQ + Flex), donc encore incertaine.</p>';
     app.querySelectorAll('th.s').forEach(th=>th.onclick=()=>{const k=th.dataset.k;if(k===key)dir=-dir;else{key=k;dir=k==='p'?1:-1}draw()});
     $('#r').onchange=e=>{role=e.target.value;draw()};
   };draw();
@@ -90,6 +96,7 @@ function players(D){
       a.vn=v.length?v.reduce((x,y)=>x+y,0)/v.length:null;a.vnN=v.length});
     vnOk=true;draw()}).catch(e=>{console.error(e);vnOk=false;draw()});
 }
+const MIN_COL=3;  // page Joueurs : en dessous de ce nombre de parties, stats sans couleur
 const VN_SUR=50;  // en dessous de ce nombre de parties notées, la note moyenne est affichée comme incertaine
 
 // ——— Frise des élos (site/elo.json, un point par jour noté par elo.py) ———
